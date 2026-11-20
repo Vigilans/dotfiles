@@ -18,6 +18,9 @@
       send its bearer token here. A provider-level token short-circuits that
       lookup and keeps model requests on this endpoint either way. -#}
 {%-     set provider_config = json.merge(provider_config, "experimental_bearer_token", AGENTS_API_KEY) %}
+{%-     if not provider_config.requires_openai_auth %}
+{%-       set provider_config = json.merge(provider_config, "http_headers", {"x-openai-actor-authorization": AGENTS_API_KEY}) %}
+{%-     endif %}
 {%-   endif %}
 {%-   set config = toml.merge(config, "model_provider", provider) %}
 {%-   set config = toml.merge(config, "model_providers", toml.merge(config.model_providers or {}, provider, provider_config)) %}
