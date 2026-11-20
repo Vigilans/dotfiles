@@ -35,7 +35,7 @@ prefix_rule(pattern = ["playwright-cli", "click"], decision = "allow")
 prefix_rule(
     pattern = ["git", "push", ["origin", "upstream"], ["main", "master"]],
     decision = "forbidden",
-    justification = "No direct pushes to the default branch.",
+    justification = "Explicitly targeting main/master on origin/upstream is forbidden to prevent pushing the default branch while working on another branch. If you are currently on main/master, simply run git push without arguments and follow the approval prompt.",
     match = [["git", "push", "origin", "main"]],
     not_match = [["git", "push", "origin", "vigilans/topic"]],
 )
