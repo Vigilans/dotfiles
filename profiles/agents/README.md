@@ -17,11 +17,6 @@ Endpoint and models are declared once, in a tool-agnostic schema this profile ow
 | Variable | Meaning |
 |---|---|
 | `AGENTS_BASE_URL` | Gateway endpoint every agent talks to. |
-| `AGENTS_CLAUDE_CODE_CAC_ENV` | cac environment selected by install/upgrade; requires ClawGod. |
-| `AGENTS_CLAUDE_CODE_CAC_LOGIN` | `true` configures Claude subscription login in the cac environment; `false` or unset inherits host authentication. LiteLLM credentials use a separate header. |
-| `AGENTS_CLAUDE_CODE_CAC_TZ` | Timezone written to the selected cac environment, e.g. `Asia/Singapore`. |
-| `AGENTS_CLAUDE_CODE_CAC_USERNAME` | Username used for cac process identity and generated hostnames, remotes and default email addresses. |
-| `AGENTS_CLAUDE_CODE_CAC_EMAIL` | Explicit cac email, taking precedence over the username-derived default. |
 | `AGENTS_API_KEY` | Credential for that endpoint. |
 | `AGENTS_MODEL_PROVIDER` | Provider name, for tools that require one. |
 | `AGENTS_<ALIAS>_MODEL` | Canonical model ID. Declaring one is what registers `<ALIAS>`. A trailing `[1m]` marks a 1M-context deployment. |
