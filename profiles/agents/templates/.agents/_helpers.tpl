@@ -1,6 +1,6 @@
 {% macro resolve_model(selector, effort, default_effort="") -%}
 {%- set selector = selector or "" %}
-{%- set alias = selector.toUpperCase() %}
+{%- set alias = selector.toUpperCase() | replace("-", "_") %}
 {%- set registered = os.environ["AGENTS_" + alias + "_MODEL"] if not alias.startsWith("SUBAGENT_") else "" %}
 {%- set model = registered or selector %}
 {%- set alias_effort = os.environ["AGENTS_" + alias + "_REASONING_EFFORT"] if registered else "" %}
