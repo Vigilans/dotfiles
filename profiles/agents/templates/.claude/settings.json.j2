@@ -29,6 +29,9 @@
 {%-     set multimodal = true %}
 {%-   endif %}
 {%- endfor -%}
+{#- Custom aliases are listed in /model's picker by model ID, which also lets
+    /model select them without a validation request. -#}
+{%- set picker = [] -%}
 {
   "env": {
     {%- if AGENTS_API_KEY %}
@@ -60,6 +63,15 @@
     {%-       endif %}
     {%-     endif %}
     "ANTHROPIC_DEFAULT_{{ alias }}_MODEL": "{{ model }}",
+    {#-     Picker entries read like Claude Code's own: an unnamed model shows its
+            ID, an undescribed one "Custom <alias> model". -#}
+    {%-     if alias not in ["FABLE", "OPUS", "SONNET", "HAIKU"] %}
+    {%-       set _ = picker.push({
+                "model": model,
+                "label": name or model,
+                "description": description or ("Custom " + (alias | lower | replace("_", "-")) + " model" + (" (1M context)" if model.endsWith("[1m]") else ""))
+              }) %}
+    {%-     endif %}
     {%-     if name %}
     "ANTHROPIC_DEFAULT_{{ alias }}_MODEL_NAME": "{{ name }}",
     {%-     endif %}
@@ -92,6 +104,19 @@
   {%- if ANTHROPIC_MODEL %}
   "model": "{{ ANTHROPIC_MODEL }}",
   {%- endif %}
+  {%- if picker.length %}
+  "modelPicker": {
+    "options": [
+      {%- for option in picker %}
+      {
+        "model": "{{ option.model }}",
+        "label": "{{ option.label }}",
+        "description": "{{ option.description }}"
+      }{{ "," if not loop.last }}
+      {%- endfor %}
+    ]
+  },
+  {%- endif %}
   "effortLevel": "max",
   {%- if AGENTS_AUTO_COMPACT_LIMIT_1M %}
   "autoCompactWindow": {{ AGENTS_AUTO_COMPACT_LIMIT_1M | int }},
@@ -102,7 +127,7 @@
   "skipAutoPermissionPrompt": true,
   "enabledPlugins": {
     "osc-notify@vigilans-agents": true,
-    "subagent-model@vigilans-agents": true,
+    "more-custom-models@vigilans-agents": true,
     "agent-copilot@vigilans-agents": false,
     "cc-safety-net@cc-marketplace": true
     {%- if multimodal %},
