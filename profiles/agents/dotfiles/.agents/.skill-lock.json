@@ -44,18 +44,18 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git",
       "skillPath": "skills/productivity/grilling/SKILL.md",
-      "skillFolderHash": "28aceb4c9567b985cb47f7db88cf23c9f33af8b8",
+      "skillFolderHash": "f551b6e0d219fdda0b6abf277f8f915b3127d1e9",
       "installedAt": "2026-07-23T14:18:47.873Z",
-      "updatedAt": "2026-10-13T15:27:32.754Z"
+      "updatedAt": "2026-11-20T08:54:11.554Z"
     },
     "answer-me-with-html": {
       "source": "QingYunA/answer-me-with-html",
       "sourceType": "github",
       "sourceUrl": "https://github.com/QingYunA/answer-me-with-html.git",
       "skillPath": "skills/answer-me-with-html/SKILL.md",
-      "skillFolderHash": "3f97dee8e8916dfb94e6739de5fc78ac46efcf3c",
+      "skillFolderHash": "9cb617862948eb8390dd5a8745656f472f75de8d",
       "installedAt": "2026-11-04T12:49:23.710Z",
-      "updatedAt": "2026-11-04T12:49:23.710Z"
+      "updatedAt": "2026-11-20T08:54:14.421Z"
     },
     "defuddle": {
       "source": "kepano/obsidian-skills",
@@ -72,9 +72,9 @@
       "sourceUrl": "https://github.com/upstash/context7.git",
       "ref": "master",
       "skillPath": "skills/context7-cli/SKILL.md",
-      "skillFolderHash": "5874844bb6925b0da9903f0beebe8f6e17827a67",
+      "skillFolderHash": "daa594bd7c99fa391a24be6004d1d277dc6f2bea",
       "installedAt": "2026-09-13T04:24:10.856Z",
-      "updatedAt": "2026-10-13T15:27:43.782Z"
+      "updatedAt": "2026-11-20T08:54:18.435Z"
     }
   },
   "dismissed": {
