@@ -2,7 +2,8 @@
     rendered as multimodal-mcp's config. Without declarations the output is
     empty, so the renderer removes the file and hosts skip the server.
     A model runs on the provider AGENTS_<CATEGORY>_<ALIAS>_MODEL_PROVIDER names as <ID>[/<endpoint>], declared by
-    AGENTS_<ID>_PROVIDER_ENDPOINT, _BASE_URL and _API_KEY, or on AGENTS_BASE_URL when unset. -#}
+    AGENTS_<ID>_PROVIDER_ENDPOINT, _BASE_URL and _API_KEY, or on AGENTS_BASE_URL when unset.
+    AGENTS_<ID>_PROVIDER_<ENDPOINT>_BASE_URL gives the provider per-endpoint base URLs in place of both. -#}
 {%- set config = json.parse('{"providers": {}, "models": {}}') %}
 {%- for key, model in os.environ %}
 {%-   set match = r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO)_(.+)_MODEL$/.exec(key) %}
@@ -12,22 +13,32 @@
 {%-     set id = reference[0].toUpperCase().replaceAll("-", "_") %}
 {%-     set model_endpoint = reference.slice(1).join("/") %}
 {%-     set provider_key = "AGENTS_" + id + "_PROVIDER" %}
-{%-     if id and not (os.environ[provider_key] or os.environ[provider_key + "_ENDPOINT"] or os.environ[provider_key + "_BASE_URL"] or os.environ[provider_key + "_API_KEY"]) %}
+{%-     set endpoints = {} %}
+{%-     for name, url in os.environ %}
+{%-       set route = name.slice(provider_key.length + 1, -9) %}
+{%-       if id and route and name.startsWith(provider_key + "_") and name.endsWith("_BASE_URL") %}
+{%-         set endpoints = toml.merge(endpoints, route.toLowerCase(), url) %}
+{%-       endif %}
+{%-     endfor %}
+{%-     if id and not (os.environ[provider_key] or os.environ[provider_key + "_ENDPOINT"] or os.environ[provider_key + "_BASE_URL"] or os.environ[provider_key + "_API_KEY"] or endpoints | length) %}
 {%-       set _ = fail(prefix + "PROVIDER names " + id + ", which no " + provider_key + "_* variable declares") %}
 {%-     endif %}
 {#-     Agents see provider names in <provider>/<model> when providers share a model ID. AGENTS_<ID>_PROVIDER
         renames a provider whose name <ID> cannot spell; the shared gateway is named AGENTS_MODEL_PROVIDER. -#}
 {%-     set provider = os.environ[provider_key] or (id.toLowerCase().replaceAll("_", "-") if id else AGENTS_MODEL_PROVIDER or "custom") %}
-{%-     set endpoint = os.environ[provider_key + "_ENDPOINT"] or "openai" %}
+{%-     set endpoint = os.environ[provider_key + "_ENDPOINT"] or ("" if endpoints | length else "openai") %}
 {#-     A provider API key without a base URL selects the endpoint's official API, which multimodal-mcp knows. -#}
 {%-     set api_key = os.environ[provider_key + "_API_KEY"] or AGENTS_API_KEY %}
-{%-     set base_url = os.environ[provider_key + "_BASE_URL"] or (AGENTS_BASE_URL if not os.environ[provider_key + "_API_KEY"] else "") %}
+{%-     set base_url = os.environ[provider_key + "_BASE_URL"] or (AGENTS_BASE_URL if not (os.environ[provider_key + "_API_KEY"] or endpoints | length) else "") %}
 {%-     if not api_key %}
 {%-       set _ = fail(key + " requires " + provider_key + "_API_KEY or AGENTS_API_KEY") %}
 {%-     endif %}
-{%-     set entry = {"endpoint": endpoint, "api_key": api_key} %}
+{%-     set entry = {"endpoint": endpoint, "api_key": api_key} if endpoint else {"api_key": api_key} %}
 {%-     if base_url %}
 {%-       set entry = toml.merge(entry, "base_url", base_url) %}
+{%-     endif %}
+{%-     if endpoints | length %}
+{%-       set entry = toml.merge(entry, "endpoints", endpoints) %}
 {%-     endif %}
 {%-     set config = toml.merge(config, "providers", toml.merge(config.providers, provider, entry)) %}
 {%-     set entry = {"provider": provider, "model": model, "description": os.environ[prefix + "DESCRIPTION"] or ""} %}
