@@ -745,9 +745,16 @@ render_templates_nunjucks() {
                     const relative_path = r.replace(/\.j2$/, '').split(path.sep).join('/');
                     const out = path.join(dst, relative_path);
                     const profile = path.dirname(src);
+                    const rendered = env.render(r, { ...context, os: { environ: context, platform: process.platform }, relative_path });
+                    // An empty render means the file is not wanted: drop any stale output.
+                    if (!rendered.trim()) {
+                        console.log('SKIP: ' + path.join(path.relative(profile, src), r));
+                        fs.rmSync(out, { force: true });
+                        continue;
+                    }
                     console.log('RENDER: ' + path.join(path.relative(profile, src), r) + ' => ' + path.relative(profile, out));
                     fs.mkdirSync(path.dirname(out), { recursive: true });
-                    fs.writeFileSync(out, env.render(r, { ...context, os: { environ: context, platform: process.platform }, relative_path }));
+                    fs.writeFileSync(out, rendered);
                 }
             }
         })('');
