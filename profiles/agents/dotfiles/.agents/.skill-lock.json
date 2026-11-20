@@ -1,6 +1,35 @@
 {
   "version": 3,
   "skills": {
+    "writing-skills": {
+      "source": "obra/superpowers",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/obra/superpowers.git",
+      "skillPath": "skills/writing-skills/SKILL.md",
+      "skillFolderHash": "660ede63b84ce5d07ef28cccc2973165e2ca06e2",
+      "installedAt": "2026-11-04T12:47:15.016Z",
+      "updatedAt": "2026-11-04T12:47:15.016Z"
+    },
+    "writing-for-agents": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/mattpocock/skills.git",
+      "skillPath": "skills/productivity/writing-for-agents/SKILL.md",
+      "skillFolderHash": "ad2925850efb8973a72d2e666f7a975f9a2d4a9b",
+      "pluginName": "mattpocock-skills",
+      "installedAt": "2026-11-05T06:07:44.799Z",
+      "updatedAt": "2026-11-05T06:07:44.799Z"
+    },
+    "handoff": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/mattpocock/skills.git",
+      "ref": "main",
+      "skillPath": "skills/productivity/handoff/SKILL.md",
+      "skillFolderHash": "ce24892bd2d4b9e7fd5ac9b95c03175e18bef388",
+      "installedAt": "2026-09-13T04:12:31.993Z",
+      "updatedAt": "2026-10-13T15:27:36.151Z"
+    },
     "grill-me": {
       "source": "mattpocock/skills",
       "sourceType": "github",
@@ -15,18 +44,18 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git",
       "skillPath": "skills/productivity/grilling/SKILL.md",
-      "skillFolderHash": "f0732035b8b1b60ae39454e4191caef32fa91903",
+      "skillFolderHash": "28aceb4c9567b985cb47f7db88cf23c9f33af8b8",
       "installedAt": "2026-07-23T14:18:47.873Z",
-      "updatedAt": "2026-09-08T03:31:34.650Z"
+      "updatedAt": "2026-10-13T15:27:32.754Z"
     },
-    "writing-skills": {
-      "source": "obra/superpowers",
+    "answer-me-with-html": {
+      "source": "QingYunA/answer-me-with-html",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/obra/superpowers.git",
-      "skillPath": "skills/writing-skills/SKILL.md",
-      "skillFolderHash": "f761162236b19330da62b22ad0da20f5dac7c6ab",
-      "installedAt": "2026-07-23T14:44:16.483Z",
-      "updatedAt": "2026-09-23T15:45:18.965Z"
+      "sourceUrl": "https://github.com/QingYunA/answer-me-with-html.git",
+      "skillPath": "skills/answer-me-with-html/SKILL.md",
+      "skillFolderHash": "3f97dee8e8916dfb94e6739de5fc78ac46efcf3c",
+      "installedAt": "2026-11-04T12:49:23.710Z",
+      "updatedAt": "2026-11-04T12:49:23.710Z"
     },
     "defuddle": {
       "source": "kepano/obsidian-skills",
@@ -37,25 +66,15 @@
       "installedAt": "2026-09-08T05:55:30.396Z",
       "updatedAt": "2026-09-23T15:45:21.920Z"
     },
-    "handoff": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/mattpocock/skills.git",
-      "ref": "main",
-      "skillPath": "skills/productivity/handoff/SKILL.md",
-      "skillFolderHash": "2242e8f05424b8c2ae94194a90d97b88d16108ec",
-      "installedAt": "2026-09-13T04:12:31.993Z",
-      "updatedAt": "2026-09-13T04:12:31.993Z"
-    },
     "context7-cli": {
       "source": "upstash/context7",
       "sourceType": "github",
       "sourceUrl": "https://github.com/upstash/context7.git",
       "ref": "master",
       "skillPath": "skills/context7-cli/SKILL.md",
-      "skillFolderHash": "5eab610de8c871f2b7fe252c5edf13daa2b07fb6",
+      "skillFolderHash": "5874844bb6925b0da9903f0beebe8f6e17827a67",
       "installedAt": "2026-09-13T04:24:10.856Z",
-      "updatedAt": "2026-09-13T04:24:10.856Z"
+      "updatedAt": "2026-10-13T15:27:43.782Z"
     }
   },
   "dismissed": {
