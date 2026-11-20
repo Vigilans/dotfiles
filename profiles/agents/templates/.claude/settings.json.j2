@@ -48,6 +48,7 @@
     {%-   set model = os.environ["AGENTS_" + alias + "_MODEL"] %}
     {%-   if model %}
     {%-     set effort = os.environ["AGENTS_" + alias + "_REASONING_EFFORT"] %}
+    {%-     set name = os.environ["AGENTS_" + alias + "_MODEL_NAME"] %}
     {%-     set description = os.environ["AGENTS_" + alias + "_MODEL_DESCRIPTION"] %}
     {#-     Gateways that select effort through the model name take the suffix
             ahead of the [1m] context annotation. -#}
@@ -59,6 +60,9 @@
     {%-       endif %}
     {%-     endif %}
     "ANTHROPIC_DEFAULT_{{ alias }}_MODEL": "{{ model }}",
+    {%-     if name %}
+    "ANTHROPIC_DEFAULT_{{ alias }}_MODEL_NAME": "{{ name }}",
+    {%-     endif %}
     {%-     if description %}
     "ANTHROPIC_DEFAULT_{{ alias }}_MODEL_DESCRIPTION": "{{ description }}",
     {%-     endif %}

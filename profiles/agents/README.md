@@ -20,7 +20,8 @@ Endpoint and models are declared once, in a tool-agnostic schema this profile ow
 | `AGENTS_API_KEY` | Credential for that endpoint. |
 | `AGENTS_MODEL_PROVIDER` | Provider name, for tools that require one. |
 | `AGENTS_<ALIAS>_MODEL` | Canonical model ID. Declaring one is what registers `<ALIAS>`. A trailing `[1m]` marks a 1M-context deployment. |
-| `AGENTS_<ALIAS>_MODEL_DESCRIPTION` | Display name shown in model pickers. |
+| `AGENTS_<ALIAS>_MODEL_NAME` | Display name shown in model pickers. |
+| `AGENTS_<ALIAS>_MODEL_DESCRIPTION` | Description shown under the name in model pickers. |
 | `AGENTS_<ALIAS>_REASONING_EFFORT` | Default effort for the model: `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. |
 | `AGENTS_<ALIAS>_MODEL_MODALITIES` | Comma-separated input modalities the model accepts: `text`, `image`, `audio`. Defaults to `text,image`. Without `image`, the model's Codex prompt carries a rule to delegate visual inspection to the `multimodal` subagent. With `audio`, Codex sends recordings and `audio()` tool output and adds local audio input instructions; otherwise, it adds an audio/video delegation pointer to `multimodal`. |
 | `AGENTS_MODEL_SUPPORTS_EFFORT_SUFFIX` | Set to `true` for gateways that select effort through the model name rather than a request parameter. |

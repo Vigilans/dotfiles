@@ -47,7 +47,7 @@
 {%-     endif %}
 {%-     set collected = json.merge(collected, slug, {
           "long_context": long_context,
-          "description": (seen.description if seen else "") or os.environ["AGENTS_" + alias + "_MODEL_DESCRIPTION"] or alias,
+          "name": (seen.name if seen else "") or os.environ["AGENTS_" + alias + "_MODEL_NAME"] or alias,
           "effort": effort,
           "modalities": (seen.modalities if seen else "") or os.environ["AGENTS_" + alias + "_MODEL_MODALITIES"]
         }) %}
@@ -83,7 +83,7 @@
         {#-   Audio is left out: /v1/messages has no audio block. -#}
         {%-   set image = (entry.modalities or "text,image").split(",").includes("image") %}
         "{{ slug }}": {
-          "name": "{{ entry.description }}",
+          "name": "{{ entry.name }}",
           "attachment": {{ "true" if image else "false" }},
           {#- Declaring a reasoning model is what makes opencode derive its
               effort variants; the ladder itself comes from the model family. -#}

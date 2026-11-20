@@ -162,7 +162,7 @@ For audio or video analysis, find and use the `multimodal` subagent. Its descrip
 {%-     set resolved = json.parse(resolve_model(alias)) %}
 {%-     set long_context = resolved.long_context %}
 {%-     set slug = resolved.model %}
-{%-     set description = os.environ["AGENTS_" + alias + "_MODEL_DESCRIPTION"] %}
+{%-     set name = os.environ["AGENTS_" + alias + "_MODEL_NAME"] %}
 {%-     set effort = os.environ["AGENTS_" + alias + "_REASONING_EFFORT"] %}
 {%-     set modalities = os.environ["AGENTS_" + alias + "_MODEL_MODALITIES"] %}
 {%-     if effort and not efforts.includes(effort) %}
@@ -173,15 +173,16 @@ For audio or video analysis, find and use the `multimodal` subagent. Its descrip
 {%-       if seen.long_context != long_context %}
 {%-         set _ = fail("aliases for " + slug + " disagree on the [1m] context annotation") %}
 {%-       endif %}
-{%-       if description and seen.description and description != seen.description %}
-{%-         set _ = fail("aliases for " + slug + " disagree on the model description") %}
+{%-       if name and seen.name and name != seen.name %}
+{%-         set _ = fail("aliases for " + slug + " disagree on the model name") %}
 {%-       endif %}
 {%-     else %}
 {%-       set _ = slugs.push(slug) %}
 {%-     endif %}
 {%-     set collected = json.merge(collected, slug, {
           "long_context": long_context,
-          "description": (seen.description if seen else "") or description,
+          "name": (seen.name if seen else "") or name,
+          "description": (seen.description if seen else "") or os.environ["AGENTS_" + alias + "_MODEL_DESCRIPTION"],
           "effort": (seen.effort if seen else "") or effort,
           "modalities": (seen.modalities if seen else "") or modalities
         }) %}
@@ -205,6 +206,7 @@ For audio or video analysis, find and use the `multimodal` subagent. Its descrip
 {%-       set _ = slugs.push(resolved.model) %}
 {%-       set collected = json.merge(collected, resolved.model, {
             "long_context": resolved.long_context,
+            "name": os.environ["AGENTS_" + alias + "_MODEL_NAME"],
             "description": os.environ["AGENTS_" + alias + "_MODEL_DESCRIPTION"],
             "effort": resolved.effort,
             "modalities": os.environ["AGENTS_" + alias + "_MODEL_MODALITIES"]
@@ -227,8 +229,8 @@ For audio or video analysis, find and use the `multimodal` subagent. Its descrip
 {%-   set model = json.merge(model, "auto_review_model_override",
         AGENTS_CODEX_AUTO_REVIEW_MODEL_OVERRIDE or model.auto_review_model_override or default_review_model) %}
 {%-   set model = json.merge(model, "slug", slug) %}
-{%-   set model = json.merge(model, "display_name", entry.description or slug) %}
-{%-   set model = json.merge(model, "description", null) %}
+{%-   set model = json.merge(model, "display_name", entry.name or slug) %}
+{%-   set model = json.merge(model, "description", entry.description or null) %}
 {%-   set model = json.merge(model, "availability_nux", null) %}
 {%-   if entry.effort %}
 {%-     set model = json.merge(model, "default_reasoning_level", entry.effort) %}
