@@ -24,6 +24,9 @@
 {%- endif -%}
 {
   "env": {
+    {%- if AGENTS_CLAUDE_CODE_CAC_ENV %}
+    "CLAUDE_CODE_REMOTE_MEMORY_DIR": {{ (HOME + "/.claude") | dump }},
+    {%- endif %}
     {%- if AGENTS_API_KEY %}
     {%-   if AGENTS_CLAUDE_CODE_SUBSCRIPTION_LOGIN == "true" and AGENTS_MODEL_PROVIDER == "litellm" %}
     "ANTHROPIC_CUSTOM_HEADERS": "x-litellm-api-key: {{ AGENTS_API_KEY }}",

@@ -74,8 +74,7 @@ install() {
     mkdir -p "$DOTFILES_HOME/.codex"
     stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
     _install_vendor_skills
-    _install_claude_code install &&
-        _sync_claude_plugins install
+    _install_claude_code install
     command -v codex &>/dev/null &&
         _sync_codex_plugins
 }
@@ -87,8 +86,7 @@ upgrade() {
     stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" . || return 1
     _install_vendor_skills
     npx -y skills update -g -y
-    _install_claude_code upgrade &&
-        _sync_claude_plugins upgrade
+    _install_claude_code upgrade
     command -v codex &>/dev/null &&
         _sync_codex_plugins
 }
@@ -168,6 +166,21 @@ _install_claude_code() {
     local use_clawgod="${AGENTS_CLAWGOD:-}"
     local clawgod_dir="${CLAWGOD_DIR:-$HOME/.local/share/clawgod}"
     local clawgod_cli="$clawgod_dir/cli.cjs"
+    local cac_env="${AGENTS_CLAUDE_CODE_CAC_ENV:-}"
+    local cac="$HOME/.local/bin/cac"
+    local claude="$HOME/.local/bin/claude"
+    local clawgod="$HOME/.local/bin/clawgod"
+
+    if [ -n "$cac_env" ]; then
+        if [ "$use_clawgod" = 0 ]; then
+            echo '[agents] AGENTS_CLAUDE_CODE_CAC_ENV requires ClawGod' >&2
+            return 1
+        fi
+        use_clawgod=1
+        local -x CLAWGOD_FEATURE_CLAUDE_COMMAND=false
+    elif grep -Fxq '# dotfiles cac launcher' "$claude" 2>/dev/null; then
+        "$cac" stop || return 1 # cac run passes through to ClawGod while stopped.
+    fi
 
     case "$use_clawgod" in
         0|1) ;;
@@ -228,6 +241,75 @@ _install_claude_code() {
         claude update || return 1
     fi
 
+    _sync_claude_plugins "$mode" || return 1
+
+    if [ -n "$cac_env" ]; then
+        local cac_dir="${CAC_DIR:-$HOME/.local/share/cac}"
+        mkdir -p "$cac_dir"
+        config="$cac_dir/settings.json" patches="$clawgod_dir/patches.json" \
+            npx --yes -p jsonc-parser@^3 node <<'JS' || return 1
+            const fs = require('fs'), path = require('path');
+            const npxBin = process.env.PATH.split(path.delimiter).find(p => /[\\/]_npx[\\/].+[\\/]node_modules[\\/]\.bin$/.test(p));
+            const jsonc = require(require.resolve('jsonc-parser', { paths: [path.dirname(npxBin)] }));
+            for (const [file, key] of [[process.env.config, 'shell_integration'], [process.env.patches, 'claude-command']]) {
+                const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '{}\n';
+                const edits = jsonc.modify(text, [key], false, {});
+                fs.writeFileSync(file, jsonc.applyEdits(text, edits));
+            }
+JS
+        if [ ! -x "$cac" ]; then
+            (
+                set -o pipefail
+                curl -fsSL https://raw.githubusercontent.com/Vigilans/cac/dev/install.sh | CAC_DIR="$cac_dir" bash
+            ) || return 1
+        elif [ "$mode" = upgrade ]; then
+            "$cac" self update || return 1
+        fi
+
+        if [ -d "$cac_dir/envs/$cac_env" ]; then
+            "$cac" env activate "$cac_env" || return 1
+        else
+            "$cac" env create "$cac_env" --clone host --no-install || return 1
+        fi
+        if [ -n "${AGENTS_CLAUDE_CODE_CAC_TZ:-}" ]; then
+            printf '%s\n' "$AGENTS_CLAUDE_CODE_CAC_TZ" > "$cac_dir/envs/$cac_env/tz"
+        fi
+        if [ -n "${AGENTS_CLAUDE_CODE_CAC_USERNAME:-}" ]; then
+            "$cac" env set "$cac_env" username "$AGENTS_CLAUDE_CODE_CAC_USERNAME" || return 1
+        fi
+        if [ -n "${AGENTS_CLAUDE_CODE_CAC_EMAIL:-}" ]; then
+            printf '%s\n' "$AGENTS_CLAUDE_CODE_CAC_EMAIL" > "$cac_dir/envs/$cac_env/git_email"
+        fi
+        if [ -n "${AGENTS_CLAUDE_CODE_CAC_PROXY:-}" ]; then
+            "$cac" env set "$cac_env" proxy "$AGENTS_CLAUDE_CODE_CAC_PROXY" || return 1
+        fi
+
+        config="$cac_dir/envs/$cac_env/.claude/settings.override.json" \
+            npx --yes -p jsonc-parser@^3 node <<'JS' || return 1
+            const fs = require('fs'), path = require('path');
+            const npxBin = process.env.PATH.split(path.delimiter).find(p => /[\\/]_npx[\\/].+[\\/]node_modules[\\/]\.bin$/.test(p));
+            const jsonc = require(require.resolve('jsonc-parser', { paths: [path.dirname(npxBin)] }));
+            const login = process.env.AGENTS_CLAUDE_CODE_CAC_LOGIN === 'true';
+            let text = fs.readFileSync(process.env.config, 'utf8');
+            for (const [keys, value] of [
+                [['forceLoginMethod'], 'claudeai'],
+                [['env', 'ANTHROPIC_AUTH_TOKEN'], ''],
+                [['env', 'ANTHROPIC_CUSTOM_HEADERS'], process.env.AGENTS_MODEL_PROVIDER === 'litellm' && process.env.AGENTS_API_KEY
+                    ? `x-litellm-api-key: ${process.env.AGENTS_API_KEY}` : undefined],
+            ]) {
+                text = jsonc.applyEdits(text, jsonc.modify(text, keys, login ? value : undefined, {}));
+            }
+            fs.writeFileSync(process.env.config, text);
+JS
+
+        {
+            printf '#!/bin/bash\n# dotfiles cac launcher\n'
+            printf 'export CLAWGOD_FEATURE_CLAUDE_COMMAND=false\n'
+            printf 'exec %q run -- %q "$@"\n' "$cac" "$clawgod"
+        } > "$claude.tmp"
+        chmod +x "$claude.tmp" && mv -f "$claude.tmp" "$claude" || return 1
+    fi
+
     _configure_vscode "$use_clawgod" || return 1
     command -v claude &>/dev/null
 }
@@ -243,10 +325,12 @@ _sync_claude_plugins() {
     local mode="${1:-install}"
     local settings="$HOME/.claude/settings.json"
     [ -f "$settings" ] || return 0
-    command -v claude &>/dev/null || {
+    local executable
+    executable=$(command -v clawgod || command -v claude) || {
         echo "[agents] claude CLI not on PATH, skipping plugin sync" >&2
         return 0
     }
+    local cli=(env -u CLAUDE_CONFIG_DIR "$executable")
 
     local known="$HOME/.claude/plugins/known_marketplaces.json"
     local name src_type src_ref
@@ -254,13 +338,13 @@ _sync_claude_plugins() {
         [ -z "$name" ] && continue
         if [ -f "$known" ] && jq -e --arg n "$name" 'has($n)' "$known" >/dev/null; then
             echo "[agents] updating marketplace $name"
-            claude plugin marketplace update "$name" || { echo "[agents] failed to update marketplace $name" >&2; return 1; }
+            "${cli[@]}" plugin marketplace update "$name" || { echo "[agents] failed to update marketplace $name" >&2; return 1; }
             continue
         fi
         case "$src_type" in
             github|directory)
                 echo "[agents] adding marketplace $name ($src_ref)"
-                claude plugin marketplace add "$src_ref" || { echo "[agents] failed to add marketplace $name" >&2; return 1; }
+                "${cli[@]}" plugin marketplace add "$src_ref" || { echo "[agents] failed to add marketplace $name" >&2; return 1; }
                 ;;
             *)
                 echo "[agents] marketplace $name has unsupported source type '$src_type', skipping" >&2
@@ -276,14 +360,14 @@ _sync_claude_plugins() {
         if [ -f "$registry" ] && jq -e --arg p "$plugin" '.plugins[$p] // empty | length > 0' "$registry" >/dev/null; then
             [ "$mode" = "upgrade" ] || continue
             echo "[agents] updating plugin $plugin"
-            claude plugin update "$plugin" || { echo "[agents] failed to update $plugin" >&2; rc=1; }
+            "${cli[@]}" plugin update "$plugin" || { echo "[agents] failed to update $plugin" >&2; rc=1; }
         elif [ "$enabled" = "true" ]; then
             echo "[agents] installing plugin $plugin"
-            claude plugin install "$plugin" || { echo "[agents] failed to install $plugin" >&2; rc=1; }
+            "${cli[@]}" plugin install "$plugin" || { echo "[agents] failed to install $plugin" >&2; rc=1; }
         else
             echo "[agents] installing disabled plugin $plugin"
-            claude plugin install "$plugin" || { echo "[agents] failed to install $plugin" >&2; rc=1; }
-            claude plugin disable "$plugin" || { echo "[agents] failed to disable $plugin" >&2; rc=1; }
+            "${cli[@]}" plugin install "$plugin" || { echo "[agents] failed to install $plugin" >&2; rc=1; }
+            "${cli[@]}" plugin disable "$plugin" || { echo "[agents] failed to disable $plugin" >&2; rc=1; }
         fi
     done < <(jq -r '.enabledPlugins // {} | to_entries[] | "\(.key)\t\(.value)"' "$settings")
 
