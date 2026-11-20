@@ -38,6 +38,14 @@
 {%- set config = toml.merge(config, "approvals_reviewer", "auto_review") %}
 
 {#- Plugins -#}
+{#- Media models are served by the multimodal plugin. -#}
+{%- set multimodal = false %}
+{%- for key, val in os.environ %}
+{%-   if r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO)_.+_MODEL$/.test(key) %}
+{%-     set multimodal = true %}
+{%-   endif %}
+{%- endfor %}
+
 {%- set marketplaces = config.marketplaces or {} %}
 {%- set marketplace = marketplaces["cc-marketplace"] or {} %}
 {%- set marketplace = toml.merge(marketplace, "source_type", "git") %}
@@ -45,10 +53,21 @@
       "https://github.com/kenryu42/cc-marketplace.git") %}
 {%- set config = toml.merge(config, "marketplaces",
       toml.merge(marketplaces, "cc-marketplace", marketplace)) %}
+{%- if multimodal %}
+{%-   set marketplace = config.marketplaces["multimodal-mcp"] or {} %}
+{%-   set marketplace = toml.merge(marketplace, "source_type", "git") %}
+{%-   set marketplace = toml.merge(marketplace, "source",
+        "https://github.com/Vigilans/multimodal-mcp.git") %}
+{%-   set config = toml.merge(config, "marketplaces",
+        toml.merge(config.marketplaces, "multimodal-mcp", marketplace)) %}
+{%- endif %}
 
 {%- set plugin_ids = ["cc-safety-net@cc-marketplace",
                      "computer-use@openai-bundled",
                      "unified-computer-use@openai-bundled"] %}
+{%- if multimodal %}
+{%-   set _ = plugin_ids.push("multimodal@multimodal-mcp") %}
+{%- endif %}
 {%- set bundled = json.parse(fs.readFile(DOTFILES_HOME +
       "/.codex/.tmp/bundled-marketplaces/openai-bundled/.agents/plugins/marketplace.json") or '{"plugins": []}') %}
 {%- set bundled = bundled.plugins | groupby("name") %}
@@ -69,6 +88,10 @@
 {%-     set plugins = toml.merge(plugins, plugin_id, plugin) %}
 {%-   endif %}
 {%- endfor %}
+{%- if not multimodal and plugins["multimodal@multimodal-mcp"] %}
+{%-   set plugins = toml.merge(plugins, "multimodal@multimodal-mcp",
+        toml.merge(plugins["multimodal@multimodal-mcp"], "enabled", false)) %}
+{%- endif %}
 {#- Exclude Claude-only plugins from onboarding imports. -#}
 {%- set claude_marketplace = json.parse(fs.readFile(dst + "/.local/share/agents/.claude-plugin/marketplace.json")) %}
 {%- for entry in claude_marketplace.plugins %}

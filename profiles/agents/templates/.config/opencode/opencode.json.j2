@@ -53,6 +53,13 @@
         }) %}
 {%-   endif %}
 {%- endfor %}
+{#- Media models are served by the multimodal plugin. -#}
+{%- set multimodal = false %}
+{%- for key, val in os.environ %}
+{%-   if r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO)_.+_MODEL$/.test(key) %}
+{%-     set multimodal = true %}
+{%-   endif %}
+{%- endfor %}
 {
   "$schema": "https://opencode.ai/config.json",
   {%- if AGENTS_BASE_URL %}
@@ -121,6 +128,9 @@
       }
     }
   },
+  {%- endif %}
+  {%- if multimodal %}
+  "plugins": ["multimodal@git+https://github.com/Vigilans/multimodal-mcp.git"],
   {%- endif %}
   "autoupdate": false
 }
