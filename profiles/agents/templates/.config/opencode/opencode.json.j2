@@ -14,7 +14,7 @@
 {%- if not ordered.length %}
 {%-   set aliases = [] %}
 {%-   for key, val in os.environ %}
-{%-     if key.startsWith("AGENTS_") and key.endsWith("_MODEL") and not key.startsWith("AGENTS_SUBAGENT_") %}
+{%-     if key.startsWith("AGENTS_") and key.endsWith("_MODEL") and not key.startsWith("AGENTS_SUBAGENT_") and key.split("_")[1] not in ["IMAGE", "ASR", "OCR", "TTS", "VIDEO"] %}
 {%-       set _ = aliases.push(key.slice(7, -6)) %}
 {%-     endif %}
 {%-   endfor %}
