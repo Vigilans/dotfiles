@@ -165,53 +165,8 @@ _install_codex() {
 
 _install_claude_code() {
     local mode="${1:-install}"
-    local use_clawgod="${AGENTS_CLAWGOD:-}"
-    local clawgod_dir="${CLAWGOD_DIR:-$HOME/.local/share/clawgod}"
-    local clawgod_cli="$clawgod_dir/cli.cjs"
 
-    case "$use_clawgod" in
-        0|1) ;;
-        "")
-            if [ -f "$clawgod_cli" ]; then
-                use_clawgod=1
-            elif [ "$mode" = "install" ]; then
-                echo "[agents] ClawGod installs a patched Claude Code runtime with:"
-                echo "  - custom model aliases"
-                echo "  - Agent model overrides from PreToolUse hooks"
-                echo "  - model preservation when SendMessage resumes an Agent"
-                echo "  - other capabilities selected by its patch configuration"
-                echo "[agents] It replaces the claude launcher and preserves an existing original when available."
-                read -rp "  Install ClawGod? [y/N] " answer
-                case "$answer" in
-                    [yY]*) use_clawgod=1 ;;
-                    *) use_clawgod=0 ;;
-                esac
-            else
-                use_clawgod=0
-            fi
-            ;;
-        *)
-            echo "[agents] AGENTS_CLAWGOD must be 0 or 1" >&2
-            return 1
-            ;;
-    esac
-
-    if [ "$use_clawgod" = "1" ]; then
-        case "$(dotfiles_current_os)" in
-            linux|macos)
-                (
-                    set -o pipefail
-                    curl -fsSL https://raw.githubusercontent.com/Vigilans/clawgod/dev/install.sh | CLAWGOD_DIR="$clawgod_dir" CLAWGOD_LEAN_OFF=1 bash
-                ) || return 1
-                ;;
-            windows)
-                # Behind a proxy the installer unpacks with `tar`; same bsdtar
-                # requirement as _install_codex.
-                CLAWGOD_DIR="$clawgod_dir" CLAWGOD_LEAN_OFF=1 PATH="$(cygpath -u "$SYSTEMROOT")/System32:$PATH" \
-                    powershell.exe -NoProfile -Command 'irm https://raw.githubusercontent.com/Vigilans/clawgod/dev/install.ps1 | iex' || return 1
-                ;;
-        esac
-    elif ! command -v claude &>/dev/null; then
+    if ! command -v claude &>/dev/null; then
         case "$(dotfiles_current_os)" in
             linux|macos)
                 (
@@ -228,7 +183,7 @@ _install_claude_code() {
         claude update || return 1
     fi
 
-    _configure_vscode "$use_clawgod" || return 1
+    _configure_vscode || return 1
     command -v claude &>/dev/null
 }
 
@@ -356,9 +311,8 @@ JS
 }
 
 # Apply the Claude Code extension settings to existing local and Remote SSH
-# VS Code settings. With ClawGod, the extension also runs the PATH launcher.
+# VS Code settings.
 _configure_vscode() {
-    local use_clawgod="$1"
     local settings=("$HOME/.vscode-server/data/Machine/settings.json")
     case "$(dotfiles_current_os)" in
         linux) settings+=("${XDG_CONFIG_HOME:-$HOME/.config}/Code/User/settings.json") ;;
@@ -372,7 +326,7 @@ _configure_vscode() {
     done
     [ ${#existing[@]} -gt 0 ] || return 0
 
-    use_clawgod="$use_clawgod" npx --yes -p jsonc-parser@^3 node - "${existing[@]}" <<'JS'
+    npx --yes -p jsonc-parser@^3 node - "${existing[@]}" <<'JS'
         const path = require('path');
         const fs = require('fs');
         const npxBin = process.env.PATH.split(path.delimiter).find(p => /[\/\\]_npx[\/\\].+[\/\\]node_modules[\/\\]\.bin$/.test(p));
@@ -382,7 +336,6 @@ _configure_vscode() {
             'claudeCode.initialPermissionMode': 'bypassPermissions',
             'claudeCode.allowDangerouslySkipPermissions': true
         };
-        if (process.env.use_clawgod === '1') values['claudeCode.claudeProcessWrapper'] = 'claude';
 
         for (const file of process.argv.slice(2)) {
             const text = fs.readFileSync(file, 'utf8');

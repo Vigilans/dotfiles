@@ -6,7 +6,7 @@ First-party skills under `skills/` are stowed directly from dotfiles. The `AGENT
 
 Per-tool config that can't be shared (Claude Code's `settings.json`, Codex's `config.toml` / `models.json`, OpenCode's `opencode.json`) is rendered at `package` time from [templates/](templates/), interpolating values from the `.env` channel.
 
-`prepare` installs runtime dependencies (`jq`, `node`, `ripgrep`) and installs or updates the standalone Codex CLI on Linux and macOS. `package` exports a Codex model catalog prototype into `build/`. `install` restores vendor skills, ensures Claude Code is available, and syncs configured plugins. `upgrade` updates Codex, vendor skills, Claude plugins, and ClawGod when selected.
+`prepare` installs runtime dependencies (`jq`, `node`, `ripgrep`) and installs or updates the standalone Codex CLI on Linux and macOS. `package` exports a Codex model catalog prototype into `build/`. `install` restores vendor skills, ensures Claude Code is available, and syncs configured plugins. `upgrade` updates Codex, Claude Code, vendor skills, and Claude plugins.
 
 The rendered agent files, `settings.json`, `config.toml`, `models.json`, and `opencode.json` are `.gitignore`'d so generated output and runtime mutations (Claude Code's `/effort`, Codex's model picker, etc.) don't produce diffs in dotfiles. Codex's runtime-owned `auth.json` is ignored separately.
 
