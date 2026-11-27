@@ -14,7 +14,7 @@
 {%- if not ordered.length %}
 {%-   set aliases = [] %}
 {%-   for key, val in os.environ %}
-{%-     if key.startsWith("AGENTS_") and key.endsWith("_MODEL") and not key.startsWith("AGENTS_SUBAGENT_") and key.split("_")[1] not in ["IMAGE", "ASR", "OCR", "TTS", "VIDEO"] %}
+{%-     if key.startsWith("AGENTS_") and key.endsWith("_MODEL") and not key.startsWith("AGENTS_SUBAGENT_") and key.split("_")[1] not in ["IMAGE", "ASR", "OCR", "TTS", "VIDEO", "OMNI", "DECISION"] %}
 {%-       set _ = aliases.push(key.slice(7, -6)) %}
 {%-     endif %}
 {%-   endfor %}
@@ -53,13 +53,21 @@
         }) %}
 {%-   endif %}
 {%- endfor %}
-{#- Media models are served by the multimodal plugin. -#}
+{#- Media and decision models are served by the multimodal plugin. -#}
 {%- set multimodal = false %}
 {%- for key, val in os.environ %}
-{%-   if r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO)_.+_MODEL$/.test(key) %}
+{%-   if r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO|OMNI|DECISION)_.+_MODEL$/.test(key) %}
 {%-     set multimodal = true %}
 {%-   endif %}
 {%- endfor %}
+{%- if not multimodal %}
+{%-   set existing_mm = toml.parse(fs.readFile(DOTFILES_HOME + "/.agents/mcp/multimodal/config.toml") or fs.readFile(dst + "/.agents/mcp/multimodal/config.toml") or "") %}
+{%-   for category, list in existing_mm.models or {} %}
+{%-     if list | length %}
+{%-       set multimodal = true %}
+{%-     endif %}
+{%-   endfor %}
+{%- endif %}
 {
   "$schema": "https://opencode.ai/config.json",
   {%- if AGENTS_BASE_URL %}

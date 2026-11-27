@@ -1,12 +1,19 @@
-{#- Media models: AGENTS_<CATEGORY>_<ALIAS>_MODEL for IMAGE, ASR, OCR, TTS and VIDEO,
-    rendered as multimodal-mcp's config. Without declarations the output is
-    empty, so the renderer removes the file and hosts skip the server.
+{#- Multimodal models: AGENTS_<CATEGORY>_<ALIAS>_MODEL for IMAGE, VIDEO, TTS, ASR, OCR,
+    OMNI and DECISION, patched into the existing multimodal-mcp config so machine-local
+    providers, models, and defaults survive re-renders. Without any rendered or existing
+    models the output is empty, so the renderer removes the file and hosts skip the server.
     A model runs on the provider AGENTS_<CATEGORY>_<ALIAS>_MODEL_PROVIDER names as <ID>[/<endpoint>], declared by
     AGENTS_<ID>_PROVIDER_ENDPOINT, _BASE_URL and _API_KEY, or on AGENTS_BASE_URL when unset.
-    AGENTS_<ID>_PROVIDER_<ENDPOINT>_BASE_URL gives the provider per-endpoint base URLs in place of both. -#}
-{%- set config = json.parse('{"providers": {}, "models": {}}') %}
-{%- for key, model in os.environ %}
-{%-   set match = r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO)_(.+)_MODEL$/.exec(key) %}
+    AGENTS_<ID>_PROVIDER_<ENDPOINT>_BASE_URL gives the provider per-endpoint base URLs in place of both
+    (underscores in <ENDPOINT> become "/" for dialect endpoints such as VLLM_OPENAI -> vllm/openai).
+    AGENTS_<CATEGORY>_<ALIAS>_MODEL_DEFAULT=true selects the category's default model. -#}
+{%- set categories = ["image", "video", "tts", "asr", "ocr", "omni", "decision"] %}
+{%- set existing = toml.parse(fs.readFile(DOTFILES_HOME + "/.agents/mcp/multimodal/config.toml") or fs.readFile(dst + "/.agents/mcp/multimodal/config.toml") or "") %}
+{%- set config = toml.merge(existing, "providers", existing.providers or {}) %}
+{%- set config = toml.merge(config, "models", existing.models or {}) %}
+{%- set defaults = {} %}
+{%- for key, model in os.environ | dictsort %}
+{%-   set match = r/^AGENTS_(IMAGE|VIDEO|TTS|ASR|OCR|OMNI|DECISION)_(.+)_MODEL$/.exec(key) %}
 {%-   if match %}
 {%-     set prefix = key + "_" %}
 {%-     set reference = (os.environ[prefix + "PROVIDER"] or "").split("/") %}
@@ -14,10 +21,10 @@
 {%-     set model_endpoint = reference.slice(1).join("/") %}
 {%-     set provider_key = "AGENTS_" + id + "_PROVIDER" %}
 {%-     set endpoints = {} %}
-{%-     for name, url in os.environ %}
+{%-     for name, url in os.environ | dictsort %}
 {%-       set route = name.slice(provider_key.length + 1, -9) %}
 {%-       if id and route and name.startsWith(provider_key + "_") and name.endsWith("_BASE_URL") %}
-{%-         set endpoints = toml.merge(endpoints, route.toLowerCase(), url) %}
+{%-         set endpoints = toml.merge(endpoints, route.toLowerCase().replaceAll("_", "/"), url) %}
 {%-       endif %}
 {%-     endfor %}
 {%-     if id and not (os.environ[provider_key] or os.environ[provider_key + "_ENDPOINT"] or os.environ[provider_key + "_BASE_URL"] or os.environ[provider_key + "_API_KEY"] or endpoints | length) %}
@@ -41,19 +48,48 @@
 {%-       set entry = toml.merge(entry, "endpoints", endpoints) %}
 {%-     endif %}
 {%-     set config = toml.merge(config, "providers", toml.merge(config.providers, provider, entry)) %}
-{%-     set entry = {"provider": provider, "model": model, "description": os.environ[prefix + "DESCRIPTION"] or ""} %}
+{%-     set entry = {"model": model, "provider": provider} %}
 {%-     if model_endpoint %}
 {%-       set entry = toml.merge(entry, "endpoint", model_endpoint) %}
+{%-     endif %}
+{%-     if os.environ[prefix + "DESCRIPTION"] %}
+{%-       set entry = toml.merge(entry, "description", os.environ[prefix + "DESCRIPTION"]) %}
 {%-     endif %}
 {#-     Without a list, multimodal-mcp takes the model's capabilities from its API notes. -#}
 {%-     if os.environ[prefix + "CAPABILITIES"] %}
 {%-       set entry = toml.merge(entry, "capabilities", os.environ[prefix + "CAPABILITIES"].replaceAll(" ", "").split(",")) %}
 {%-     endif %}
 {%-     set category = match[1].toLowerCase() %}
-{%-     set models = (config.models[category] or []).concat([entry]) %}
+{#-     Upsert by (provider, model) in place so machine-local models stay intact. -#}
+{%-     set models = (config.models[category] or []).slice() %}
+{%-     set idx = models.length %}
+{%-     for item in models %}
+{%-       if item.provider == provider and item.model == model %}{%- set idx = loop.index0 %}{%- endif %}
+{%-     endfor %}
+{%-     set _ = models.splice(idx, 1, entry) %}
 {%-     set config = toml.merge(config, "models", toml.merge(config.models, category, models)) %}
+{%-     if os.environ[prefix + "DEFAULT"] == "true" %}
+{%-       if defaults[category] %}
+{%-         set _ = fail("models." + category + " has multiple *_MODEL_DEFAULT=true declarations") %}
+{%-       endif %}
+{%-       set defaults = toml.merge(defaults, category, {"provider": provider, "model": model}) %}
+{%-     endif %}
 {%-   endif %}
 {%- endfor %}
+{%- for cat in categories %}
+{%-   if defaults[cat] %}
+{%-     set d = defaults[cat] %}
+{%-     set n = (config.models[cat] | groupby("model"))[d.model].length %}
+{%-     set config = toml.merge(config, "defaults", toml.merge(config.defaults or {}, cat, d.model if n == 1 else d.provider + "/" + d.model)) %}
+{%-   endif %}
+{%- endfor %}
+{%- set ordered_models = {} %}
+{%- for cat in categories %}
+{%-   if config.models[cat] and config.models[cat] | length %}
+{%-     set ordered_models = toml.merge(ordered_models, cat, config.models[cat]) %}
+{%-   endif %}
+{%- endfor %}
+{%- set config = toml.merge(config, "models", ordered_models) %}
 {%- if config.models | length %}
 {{- toml.stringify(config) }}
 {%- endif %}

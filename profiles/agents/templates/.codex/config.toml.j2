@@ -38,13 +38,21 @@
 {%- set config = toml.merge(config, "approvals_reviewer", "auto_review") %}
 
 {#- Plugins -#}
-{#- Media models are served by the multimodal plugin. -#}
+{#- Media and decision models are served by the multimodal plugin. -#}
 {%- set multimodal = false %}
 {%- for key, val in os.environ %}
-{%-   if r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO)_.+_MODEL$/.test(key) %}
+{%-   if r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO|OMNI|DECISION)_.+_MODEL$/.test(key) %}
 {%-     set multimodal = true %}
 {%-   endif %}
 {%- endfor %}
+{%- if not multimodal %}
+{%-   set existing_mm = toml.parse(fs.readFile(DOTFILES_HOME + "/.agents/mcp/multimodal/config.toml") or fs.readFile(dst + "/.agents/mcp/multimodal/config.toml") or "") %}
+{%-   for category, list in existing_mm.models or {} %}
+{%-     if list | length %}
+{%-       set multimodal = true %}
+{%-     endif %}
+{%-   endfor %}
+{%- endif %}
 
 {%- set marketplaces = config.marketplaces or {} %}
 {%- set marketplace = marketplaces["cc-marketplace"] or {} %}
