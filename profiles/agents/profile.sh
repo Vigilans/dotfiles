@@ -248,7 +248,8 @@ _sync_claude_plugins() {
 }
 
 # Sync shared MCP servers from ~/.agents/mcp/mcp.json into Claude Code's user
-# scope.
+# scope, and register `multimodal` directly when the plugin is enabled so its
+# tools use mcp__multimodal__* while the plugin's bundled server is denied.
 _sync_claude_mcp() {
     command -v claude &>/dev/null || {
         echo "[agents] claude CLI not on PATH, skipping MCP sync" >&2
@@ -256,6 +257,8 @@ _sync_claude_mcp() {
     }
 
     local shared="$HOME/.agents/mcp/mcp.json"
+    local settings="$HOME/.claude/settings.json"
+    local registry="$HOME/.claude/plugins/installed_plugins.json"
     local claude_json="$HOME/.claude.json"
     local entries="" rc=0 name payload
 
@@ -271,6 +274,22 @@ _sync_claude_mcp() {
                 + (if ($v.headers // {} | length) > 0 then {headers: $v.headers} else {} end)
             else empty end | "\($k)\t\(tojson)"
         ' "$shared")
+    fi
+
+    if [ -f "$settings" ] && jq -e '.enabledPlugins["multimodal@multimodal-mcp"] == true' "$settings" >/dev/null 2>&1; then
+        local install_path="" args
+        if [ -f "$registry" ]; then
+            install_path=$(jq -r '.plugins["multimodal@multimodal-mcp"][0].installPath // empty' "$registry" 2>/dev/null) || true
+        fi
+        if [ -n "$install_path" ] && [ -d "$install_path" ]; then
+            args=$(jq -nc --arg p "$install_path" '["--from", $p, "multimodal-mcp"]')
+        else
+            args='["multimodal-mcp"]'
+        fi
+        entries="${entries:+$entries$'\n'}multimodal"$'\t'"$(jq -nc --argjson args "$args" '{type: "stdio", command: "uvx", args: $args}')"
+    elif [ -f "$claude_json" ] && jq -e '.mcpServers.multimodal | (.command == "uvx" and ((.args // []) | index("multimodal-mcp") != null))' "$claude_json" >/dev/null 2>&1; then
+        echo "[agents] removing Claude MCP multimodal"
+        claude mcp remove -s user multimodal >/dev/null || { echo "[agents] failed to remove Claude MCP multimodal" >&2; rc=1; }
     fi
 
     while IFS=$'\t' read -r name payload; do

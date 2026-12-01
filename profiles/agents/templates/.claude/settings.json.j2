@@ -142,6 +142,13 @@
     "multimodal@multimodal-mcp": true
     {%- endif %}
   },
+  {%- if multimodal %}
+  "deniedMcpServers": [
+    {
+      "serverName": "plugin:multimodal:multimodal"
+    }
+  ],
+  {%- endif %}
   "extraKnownMarketplaces": {
     "cc-marketplace": {
       "source": {
