@@ -1,0 +1,12 @@
+{#- Shared MCP server definitions in Agent Plugins 1.0.0 mcpServers shape.
+    Existing entries in ~/.agents/mcp/mcp.json survive re-renders; servers
+    declared in `managed` are upserted in place. -#}
+{%- set existing = json.parse(fs.readFile(DOTFILES_HOME + "/.agents/mcp/mcp.json") or fs.readFile(dst + "/.agents/mcp/mcp.json") or "{}") %}
+{%- set servers = existing.mcpServers or {} %}
+{%- set managed = {} %}
+{%- for name, server in managed | dictsort %}
+{%-   set servers = json.merge(servers, name, server) %}
+{%- endfor %}
+{%- set config = json.merge(existing, "$schema", "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json") %}
+{%- set config = json.merge(config, "mcpServers", servers) %}
+{{- config | dump(2) }}

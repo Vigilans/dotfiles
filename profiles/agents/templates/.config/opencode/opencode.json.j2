@@ -68,6 +68,29 @@
 {%-     endif %}
 {%-   endfor %}
 {%- endif %}
+{#- Shared MCP servers from ~/.agents/mcp/mcp.json, upserted into mcp.servers. -#}
+{%- set existing_oc = json.parse(fs.readFile(DOTFILES_HOME + "/.config/opencode/opencode.json") or fs.readFile(dst + "/.config/opencode/opencode.json") or "{}") %}
+{%- set shared_mcp = json.parse(fs.readFile(dst + "/.agents/mcp/mcp.json") or fs.readFile(DOTFILES_HOME + "/.agents/mcp/mcp.json") or "{}") %}
+{%- set oc_mcp_servers = (existing_oc.mcp.servers if existing_oc.mcp and existing_oc.mcp.servers else {}) %}
+{%- for srv_name, srv in (shared_mcp.mcpServers or {}) | dictsort %}
+{%-   set srv_type = srv.type or ("streamable-http" if srv.url else "stdio") %}
+{%-   if srv_type == "stdio" %}
+{%-     set cmd = [srv.command] %}
+{%-     for a in srv.args or [] %}{%- set _ = cmd.push(a) %}{%- endfor %}
+{%-     set entry = {"type": "local", "command": cmd} %}
+{%-     if srv.env and srv.env | length %}{%- set entry = json.merge(entry, "environment", srv.env) %}{%- endif %}
+{%-     if srv.cwd %}{%- set entry = json.merge(entry, "cwd", srv.cwd) %}{%- endif %}
+{%-     set oc_mcp_servers = json.merge(oc_mcp_servers, srv_name, entry) %}
+{%-   elif srv_type in ["http", "streamable-http", "streamable_http", "sse"] %}
+{%-     set entry = {"type": "remote", "url": srv.url} %}
+{%-     if srv.headers and srv.headers | length %}{%- set entry = json.merge(entry, "headers", srv.headers) %}{%- endif %}
+{%-     set oc_mcp_servers = json.merge(oc_mcp_servers, srv_name, entry) %}
+{%-   endif %}
+{%- endfor %}
+{%- set oc_mcp = existing_oc.mcp or {} %}
+{%- if oc_mcp_servers | length %}
+{%-   set oc_mcp = json.merge(oc_mcp, "servers", oc_mcp_servers) %}
+{%- endif %}
 {
   "$schema": "https://opencode.ai/config.json",
   {%- if AGENTS_BASE_URL %}
@@ -136,6 +159,9 @@
       }
     }
   },
+  {%- endif %}
+  {%- if oc_mcp | length %}
+  "mcp": {{ oc_mcp | dump(2) | indent(2) }},
   {%- endif %}
   {%- if multimodal %}
   "plugins": ["multimodal@git+https://github.com/Vigilans/multimodal-mcp.git"],

@@ -4,11 +4,11 @@ Cross-tool config for AGENTS.md-aware coding agents (Claude Code, Codex, OpenCod
 
 First-party skills under `skills/` are stowed directly from dotfiles. The `AGENTS.md` rules file lives in [Vigilans/agents](https://github.com/Vigilans/agents), pulled in as a submodule at [dotfiles/.local/share/agents/](dotfiles/.local/share/agents/). Vendor skills are not committed: they're declared in `.skill-lock.json` and restored by `npx skills add` at `install` time, so the lock is the source of truth for which third-party skills are pinned.
 
-Per-tool config that can't be shared (Claude Code's `settings.json`, Codex's `config.toml` / `models.json`, OpenCode's `opencode.json`) is rendered at `package` time from [templates/](templates/), interpolating values from the `.env` channel.
+Per-tool config that can't be shared (Claude Code's `settings.json`, Codex's `config.toml` / `models.json`, OpenCode's `opencode.json`) is rendered at `package` time from [templates/](templates/), interpolating values from the `.env` channel. Shared MCP servers live in `~/.agents/mcp/mcp.json` (rendered from [templates/.agents/mcp/mcp.json.j2](templates/.agents/mcp/mcp.json.j2)) and are merged into Claude Code, Codex, and OpenCode.
 
-`prepare` installs runtime dependencies (`jq`, `node`, `ripgrep`) and installs or updates the standalone Codex CLI on Linux and macOS. `package` exports a Codex model catalog prototype into `build/`. `install` restores vendor skills, ensures Claude Code is available, and syncs configured plugins. `upgrade` updates Codex, Claude Code, vendor skills, and Claude plugins.
+`prepare` installs runtime dependencies (`jq`, `node`, `ripgrep`) and installs or updates the standalone Codex CLI on Linux and macOS. `package` exports a Codex model catalog prototype into `build/`. `install` restores vendor skills, ensures Claude Code is available, and syncs configured plugins and Claude MCP servers. `upgrade` updates Codex, Claude Code, vendor skills, Claude plugins, and Claude MCP servers.
 
-The rendered agent files, `settings.json`, `config.toml`, `models.json`, and `opencode.json` are `.gitignore`'d so generated output and runtime mutations (Claude Code's `/effort`, Codex's model picker, etc.) don't produce diffs in dotfiles. Codex's runtime-owned `auth.json` is ignored separately.
+The rendered agent files, `settings.json`, `config.toml`, `models.json`, `opencode.json`, and `mcp.json` are `.gitignore`'d so generated output and runtime mutations (Claude Code's `/effort`, Codex's model picker, etc.) don't produce diffs in dotfiles. Codex's runtime-owned `auth.json` is ignored separately.
 
 ## Inputs from other profiles
 

@@ -75,7 +75,8 @@ install() {
     stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
     _install_vendor_skills
     _install_claude_code install &&
-        _sync_claude_plugins install
+        _sync_claude_plugins install &&
+        _sync_claude_mcp
     command -v codex &>/dev/null &&
         _sync_codex_plugins
 }
@@ -88,7 +89,8 @@ upgrade() {
     _install_vendor_skills
     npx -y skills update -g -y
     _install_claude_code upgrade &&
-        _sync_claude_plugins upgrade
+        _sync_claude_plugins upgrade &&
+        _sync_claude_mcp
     command -v codex &>/dev/null &&
         _sync_codex_plugins
 }
@@ -241,6 +243,49 @@ _sync_claude_plugins() {
             claude plugin disable "$plugin" || { echo "[agents] failed to disable $plugin" >&2; rc=1; }
         fi
     done < <(jq -r '.enabledPlugins // {} | to_entries[] | "\(.key)\t\(.value)"' "$settings")
+
+    return "$rc"
+}
+
+# Sync shared MCP servers from ~/.agents/mcp/mcp.json into Claude Code's user
+# scope.
+_sync_claude_mcp() {
+    command -v claude &>/dev/null || {
+        echo "[agents] claude CLI not on PATH, skipping MCP sync" >&2
+        return 0
+    }
+
+    local shared="$HOME/.agents/mcp/mcp.json"
+    local claude_json="$HOME/.claude.json"
+    local entries="" rc=0 name payload
+
+    if [ -f "$shared" ]; then
+        entries=$(jq -r '
+            .mcpServers // {} | to_entries[] | .key as $k | .value as $v |
+            ($v.type // (if $v.url then "streamable-http" else "stdio" end)) as $t |
+            if $t == "stdio" then
+                {type: "stdio", command: $v.command, args: ($v.args // [])}
+                + (if ($v.env // {} | length) > 0 then {env: $v.env} else {} end)
+            elif ($t == "http" or $t == "streamable-http" or $t == "streamable_http" or $t == "sse") then
+                {type: (if $t == "sse" then "sse" else "http" end), url: $v.url}
+                + (if ($v.headers // {} | length) > 0 then {headers: $v.headers} else {} end)
+            else empty end | "\($k)\t\(tojson)"
+        ' "$shared")
+    fi
+
+    while IFS=$'\t' read -r name payload; do
+        [ -z "$name" ] && continue
+        if [ -f "$claude_json" ] && jq -e --arg n "$name" --argjson p "$payload" '(.mcpServers[$n] // null) == $p' "$claude_json" >/dev/null 2>&1; then
+            continue
+        fi
+        if [ -f "$claude_json" ] && jq -e --arg n "$name" '.mcpServers // {} | has($n)' "$claude_json" >/dev/null 2>&1; then
+            echo "[agents] updating Claude MCP $name"
+            claude mcp remove -s user "$name" >/dev/null || { echo "[agents] failed to remove Claude MCP $name" >&2; rc=1; continue; }
+        else
+            echo "[agents] adding Claude MCP $name"
+        fi
+        claude mcp add-json -s user "$name" "$payload" >/dev/null || { echo "[agents] failed to add Claude MCP $name" >&2; rc=1; }
+    done <<< "$entries"
 
     return "$rc"
 }
