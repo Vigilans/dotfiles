@@ -212,7 +212,9 @@ _claude_configure_vscode() {
 
         const values = {
             'claudeCode.initialPermissionMode': 'bypassPermissions',
-            'claudeCode.allowDangerouslySkipPermissions': true
+            'claudeCode.allowDangerouslySkipPermissions': true,
+            'claudeCode.attachOpenFile': false,
+            'claudeCode.attachSelection': false
         };
 
         for (const file of process.argv.slice(2)) {
