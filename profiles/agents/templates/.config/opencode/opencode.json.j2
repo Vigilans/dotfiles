@@ -1,6 +1,8 @@
 {#- Canonical model registry (AGENTS_<ALIAS>_MODEL) rendered as opencode's
     custom provider. AGENTS_OPENCODE_ENABLED_MODELS defines selection and
     order; without it, every registered alias sorts. -#}
+{%- from ".agents/_helpers.tpl" import agent_enabled, multimodal_enabled with context %}
+{%- if (agent_enabled("AGENTS_OPENCODE", "false") | trim) == "true" %}
 {%- set provider = AGENTS_MODEL_PROVIDER or "custom" %}
 {#- Effort ladder, ordered. AGENTS_<ALIAS>_REASONING_EFFORT names the highest
     level a model supports. -#}
@@ -54,20 +56,7 @@
 {%-   endif %}
 {%- endfor %}
 {#- Media and decision models are served by the multimodal plugin. -#}
-{%- set multimodal = false %}
-{%- for key, val in os.environ %}
-{%-   if r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO|OMNI|DECISION)_.+_MODEL$/.test(key) %}
-{%-     set multimodal = true %}
-{%-   endif %}
-{%- endfor %}
-{%- if not multimodal %}
-{%-   set existing_mm = toml.parse(fs.readFile(DOTFILES_HOME + "/.agents/mcp/multimodal/config.toml") or fs.readFile(dst + "/.agents/mcp/multimodal/config.toml") or "") %}
-{%-   for category, list in existing_mm.models or {} %}
-{%-     if list | length %}
-{%-       set multimodal = true %}
-{%-     endif %}
-{%-   endfor %}
-{%- endif %}
+{%- set multimodal = (multimodal_enabled() | trim) == "true" %}
 {#- Shared MCP servers from ~/.agents/mcp/mcp.json, upserted into mcp.servers. -#}
 {%- set existing_oc = json.parse(fs.readFile(DOTFILES_HOME + "/.config/opencode/opencode.json") or fs.readFile(dst + "/.config/opencode/opencode.json") or "{}") %}
 {%- set shared_mcp = json.parse(fs.readFile(dst + "/.agents/mcp/mcp.json") or fs.readFile(DOTFILES_HOME + "/.agents/mcp/mcp.json") or "{}") %}
@@ -168,3 +157,4 @@
   {%- endif %}
   "autoupdate": false
 }
+{%- endif %}

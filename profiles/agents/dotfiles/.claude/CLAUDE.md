@@ -1,1 +1,1 @@
-../.local/share/agents/CLAUDE.md
+../.agents/AGENTS.md

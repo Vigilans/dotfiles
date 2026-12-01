@@ -1,7 +1,7 @@
 {#- Canonical model registry: AGENTS_<ALIAS>_MODEL, rendered as Claude Code's
     pinned alias env vars. AGENTS_CLAUDE_CODE_ENABLED_MODELS defines selection
     and order; without it, FABLE/OPUS/SONNET/HAIKU lead and remaining aliases sort. -#}
-{%- from ".agents/_helpers.tpl" import resolve_model, claude_model with context %}
+{%- from ".agents/_helpers.tpl" import resolve_model, claude_model, multimodal_enabled with context %}
 {%- set ordered = [] %}
 {%- for alias in (AGENTS_CLAUDE_CODE_ENABLED_MODELS or "").split(",") %}
 {%-   if alias.trim() %}
@@ -23,20 +23,7 @@
 {%-   endfor %}
 {%- endif -%}
 {#- Media and decision models are served by the multimodal plugin. -#}
-{%- set multimodal = false %}
-{%- for key, val in os.environ %}
-{%-   if r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO|OMNI|DECISION)_.+_MODEL$/.test(key) %}
-{%-     set multimodal = true %}
-{%-   endif %}
-{%- endfor %}
-{%- if not multimodal %}
-{%-   set existing_mm = toml.parse(fs.readFile(DOTFILES_HOME + "/.agents/mcp/multimodal/config.toml") or fs.readFile(dst + "/.agents/mcp/multimodal/config.toml") or "") %}
-{%-   for category, list in existing_mm.models or {} %}
-{%-     if list | length %}
-{%-       set multimodal = true %}
-{%-     endif %}
-{%-   endfor %}
-{%- endif -%}
+{%- set multimodal = (multimodal_enabled() | trim) == "true" -%}
 {#- Custom aliases are listed in /model's picker by model ID, which also lets
     /model select them without a validation request. -#}
 {%- set picker = [] -%}

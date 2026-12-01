@@ -2,6 +2,7 @@
     plugin state, trusted projects), so patch the owned keys into the existing
     document and write the whole thing back instead of templating a fresh file.
     Tables are merged rather than replaced, for the same reason. -#}
+{%- from ".agents/_helpers.tpl" import multimodal_enabled with context %}
 {%- set config = toml.parse(fs.readFile(DOTFILES_HOME + "/.codex/config.toml") or fs.readFile(dst + "/.codex/config.toml") or "") %}
 
 {#- Endpoint -#}
@@ -39,20 +40,7 @@
 
 {#- Plugins -#}
 {#- Media and decision models are served by the multimodal plugin. -#}
-{%- set multimodal = false %}
-{%- for key, val in os.environ %}
-{%-   if r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO|OMNI|DECISION)_.+_MODEL$/.test(key) %}
-{%-     set multimodal = true %}
-{%-   endif %}
-{%- endfor %}
-{%- if not multimodal %}
-{%-   set existing_mm = toml.parse(fs.readFile(DOTFILES_HOME + "/.agents/mcp/multimodal/config.toml") or fs.readFile(dst + "/.agents/mcp/multimodal/config.toml") or "") %}
-{%-   for category, list in existing_mm.models or {} %}
-{%-     if list | length %}
-{%-       set multimodal = true %}
-{%-     endif %}
-{%-   endfor %}
-{%- endif %}
+{%- set multimodal = (multimodal_enabled() | trim) == "true" %}
 
 {%- set marketplaces = config.marketplaces or {} %}
 {%- set marketplace = marketplaces["cc-marketplace"] or {} %}

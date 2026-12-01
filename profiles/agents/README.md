@@ -1,59 +1,33 @@
 # agents
 
-Cross-tool config for AGENTS.md-aware coding agents (Claude Code, Codex, OpenCode, ...). Stows shared rules and skills under `~/.agents/`, and renders agent definitions into each tool's own directory.
+Cross-tool configuration for AGENTS.md-aware coding agents. Shared building blocks live under `~/.agents/` (and the [`.env` channel](../README.md#env-channel)), and each enabled product consumes them in its own format.
 
-First-party skills under `skills/` are stowed directly from dotfiles. The `AGENTS.md` rules file lives in [Vigilans/agents](https://github.com/Vigilans/agents), pulled in as a submodule at [dotfiles/.local/share/agents/](dotfiles/.local/share/agents/). Vendor skills are not committed: they're declared in `.skill-lock.json` and restored by `npx skills add` at `install` time, so the lock is the source of truth for which third-party skills are pinned.
+## Building blocks
 
-Per-tool config that can't be shared (Claude Code's `settings.json`, Codex's `config.toml` / `models.json`, OpenCode's `opencode.json`) is rendered at `package` time from [templates/](templates/), interpolating values from the `.env` channel. Shared MCP servers live in `~/.agents/mcp/mcp.json` (rendered from [templates/.agents/mcp/mcp.json.j2](templates/.agents/mcp/mcp.json.j2)) and are merged into Claude Code, Codex, and OpenCode.
+### Rules
 
-`prepare` installs runtime dependencies (`jq`, `node`, `ripgrep`) and installs or updates the standalone Codex CLI on Linux and macOS. `package` exports a Codex model catalog prototype into `build/`. `install` restores vendor skills, ensures Claude Code is available, and syncs configured plugins and Claude MCP servers. `upgrade` updates Codex, Claude Code, vendor skills, Claude plugins, and Claude MCP servers.
+Global agent instructions live in [Vigilans/agents](https://github.com/Vigilans/agents), tracked as a submodule at [dotfiles/.local/share/agents/](dotfiles/.local/share/agents/) and exposed at `~/.agents/AGENTS.md`.
 
-The rendered agent files, `settings.json`, `config.toml`, `models.json`, `opencode.json`, and `mcp.json` are `.gitignore`'d so generated output and runtime mutations (Claude Code's `/effort`, Codex's model picker, etc.) don't produce diffs in dotfiles. Codex's runtime-owned `auth.json` is ignored separately.
+### Skills
 
-## Inputs from other profiles
+First-party skills under `skills/` are stowed into `~/.agents/skills/`. Third-party vendor skills are not committed: they are pinned in `~/.agents/.skill-lock.json` and restored at `install` time (and updated on `upgrade`) via `npx skills`.
 
-Endpoint and models are declared once, in a tool-agnostic schema this profile owns, and each tool's template adapts them into its own config format. A private `secrets` profile publishes them through the [`.env` channel](../README.md#env-channel):
+### MCP
+
+Shared MCP servers live in `~/.agents/mcp/mcp.json` (rendered incrementally from [templates/.agents/mcp/mcp.json.j2](templates/.agents/mcp/mcp.json.j2) so machine-local entries survive re-renders) and are merged into each product's MCP config.
+
+### Subagents
+
+Custom subagents share one template per role under [templates/.agents/agents/](templates/.agents/agents/). Configure a role's model and reasoning effort once, with optional per-client overrides:
 
 | Variable | Meaning |
 |---|---|
-| `AGENTS_BASE_URL` | Gateway endpoint every agent talks to. |
-| `AGENTS_API_KEY` | Credential for that endpoint. |
-| `AGENTS_MODEL_PROVIDER` | Provider name, for tools that require one. |
-| `AGENTS_<ALIAS>_MODEL` | Canonical model ID. Declaring one is what registers `<ALIAS>`. A trailing `[1m]` marks a 1M-context deployment. |
-| `AGENTS_<ALIAS>_MODEL_NAME` | Display name shown in model pickers. |
-| `AGENTS_<ALIAS>_MODEL_DESCRIPTION` | Description shown under the name in model pickers. |
-| `AGENTS_<ALIAS>_REASONING_EFFORT` | Default effort for the model: `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. |
-| `AGENTS_<ALIAS>_MODEL_MODALITIES` | Comma-separated input modalities the model accepts: `text`, `image`, `audio`. Defaults to `text,image`. Without `image`, the model's Codex prompt carries a rule to delegate visual inspection to the `multimodal` subagent. With `audio`, Codex sends recordings and `audio()` tool output and adds local audio input instructions; otherwise, it adds an audio/video delegation pointer to `multimodal`. |
-| `AGENTS_MODEL_SUPPORTS_EFFORT_SUFFIX` | Set to `true` for gateways that select effort through the model name rather than a request parameter. |
-| `AGENTS_AUTO_COMPACT_LIMIT_1M` | Auto-compaction token budget for long-context models, shared by Codex, Claude Code, and OpenCode. |
-| `AGENTS_<CATEGORY>_<ALIAS>_MODEL` | Media, omni, or decision model served by [multimodal-mcp](https://github.com/Vigilans/multimodal-mcp), with `<CATEGORY>` one of `IMAGE`, `VIDEO`, `TTS`, `ASR`, `OCR`, `OMNI`, `DECISION`. Declarations are patched incrementally into `.agents/mcp/multimodal/config.toml` (upserting providers by name and models by `(provider, model)` so machine-local entries survive re-renders) and enable the `multimodal` plugin in Claude Code, Codex and OpenCode; without any declared or existing models, the file is removed and the plugin is no longer enabled. These aliases stay out of the chat model lists and out of the rendered config: agents address each model by its model ID, or by `<provider>/<model ID>` when multiple entries in the same category share the model ID. |
-| `AGENTS_<CATEGORY>_<ALIAS>_MODEL_DESCRIPTION` | Description agents use to choose among models in the category. |
-| `AGENTS_<CATEGORY>_<ALIAS>_MODEL_PROVIDER` | `<ID>[/<endpoint>]`: provider serving the model (`<ID>` matched case-insensitively, `-` treated as `_`), with an optional endpoint override such as `gateway/ark` or `gateway/ark/systemone` (defaults to the provider's endpoint). When unset, runs on `AGENTS_BASE_URL` with the `openai` endpoint under `AGENTS_MODEL_PROVIDER` (default `custom`). |
-| `AGENTS_<CATEGORY>_<ALIAS>_MODEL_CAPABILITIES` | Comma-separated [capabilities](https://github.com/Vigilans/multimodal-mcp#capabilities) of the model, such as `generate,edit,reference`. Unset uses the list multimodal-mcp's API notes give for the model; set it for models the API notes lack or for a deployment that supports less. |
-| `AGENTS_<CATEGORY>_<ALIAS>_MODEL_DEFAULT` | Set to `true` to mark this declaration as the category's entry under `[defaults]` in `.agents/mcp/multimodal/config.toml`, automatically qualifying it as `<provider>/<model>` when another entry in the same category shares the model ID. Declaring more than one `true` in the same category fails rendering. |
-| `AGENTS_<ID>_PROVIDER_ENDPOINT` | Default API type for provider `<ID>`: one of multimodal-mcp's [endpoints](https://github.com/Vigilans/multimodal-mcp#endpoints) (including dialect endpoints such as `vllm/openai`, `vllm/systemone`, `ark/systemone`), defaulting to `openai`. Setting any `AGENTS_<ID>_PROVIDER*` variable declares `<ID>`. |
-| `AGENTS_<ID>_PROVIDER_BASE_URL` / `_API_KEY` | API root and credential for provider `<ID>`. Defaults to `AGENTS_BASE_URL` and `AGENTS_API_KEY`, except setting `_API_KEY` alone selects the endpoint's official API. A URL without a path gets the endpoint's default path in multimodal-mcp (`/v1` for `openai`, `/api/v3` for `ark`, etc.); a URL with a path is used as given. |
-| `AGENTS_<ID>_PROVIDER_<ENDPOINT>_BASE_URL` | API root of one endpoint of provider `<ID>`, such as `AGENTS_MY_GATEWAY_PROVIDER_ARK_BASE_URL` or `AGENTS_MY_GATEWAY_PROVIDER_ARK_SYSTEMONE_BASE_URL` (underscores in `<ENDPOINT>` map to `/`), for a gateway that mounts each endpoint under its own prefix. These replace `_ENDPOINT` and `_BASE_URL` with multimodal-mcp's per-provider [`endpoints`](https://github.com/Vigilans/multimodal-mcp#endpoints), so each model on the provider names its endpoint (`my-gateway/ark`, `my-gateway/ark/systemone`). |
-| `AGENTS_<ID>_PROVIDER` | Display name agents see for provider `<ID>`, when `<ID>` cannot spell it directly. Defaults to `<ID>` lowercased with `_` converted to `-` (`MY_GATEWAY` -> `my-gateway`). |
-| `AGENTS_SUBAGENT_<ROLE>_MODEL` | Shared subagent model: a registered alias or a concrete model ID. |
-| `AGENTS_SUBAGENT_<ROLE>_REASONING_EFFORT` | Shared subagent effort override. |
-| `<CLIENT>_SUBAGENT_<ID>_MODEL` | Client-specific model override; clients are `CODEX`, `CLAUDE_CODE`, and `OPENCODE`. |
-| `<CLIENT>_SUBAGENT_<ID>_REASONING_EFFORT` | Client-specific effort override. |
-| `AGENTS_CLAUDE_CODE_SUBSCRIPTION_LOGIN` | Set to `true` to retain Claude subscription authentication if the configured provider supports a separate authentication method. |
-| `AGENTS_CLAUDE_CODE_ENABLED_MODELS` | Comma-separated model aliases enabled for Claude Code. Matching is case-insensitive; all registered aliases are enabled when unset. |
-| `AGENTS_CODEX_CHATGPT_LOGIN` | Set to `true` to require a Codex ChatGPT/API-key login while keeping the gateway credential provider-scoped. |
-| `AGENTS_CODEX_ENABLED_MODELS` | Comma-separated model aliases enabled for Codex. Matching is case-insensitive; all registered aliases are enabled when unset. |
-| `AGENTS_CODEX_AUTO_REVIEW_MODEL_OVERRIDE` | Approval-review model ID. When unset, preserves the upstream override or uses the sole enabled model with an upstream review policy. |
-| `AGENTS_CODEX_MULTI_AGENT_VERSION` | Codex multi-agent backend: `v1` or `v2`, defaulting to `v2`. Sets both the catalog's per-model version and the matching feature flag. |
-| `AGENTS_OPENCODE_ENABLED_MODELS` | Comma-separated model aliases enabled for opencode. Matching is case-insensitive; all registered aliases are enabled when unset. |
+| `AGENTS_SUBAGENT_<ROLE>_MODEL` | Shared subagent model: a registered alias or concrete model ID. |
+| `AGENTS_SUBAGENT_<ROLE>_REASONING_EFFORT` | Shared subagent reasoning effort override. |
+| `<CLIENT>_SUBAGENT_<ID>_MODEL` | Client-specific model override (`CLAUDE_CODE`, `CODEX`, `OPENCODE`). |
+| `<CLIENT>_SUBAGENT_<ID>_REASONING_EFFORT` | Client-specific reasoning effort override. |
 
-`{% if VAR %}` guards drop the line when a variable is unset, so omitting the `secrets` profile just yields configs pointing at each tool's official endpoint.
-
-Codex rewrites its own `config.toml` at runtime — selected model and effort, marketplaces, plugin state, MCP paths, trusted projects — so [`templates/.codex/config.toml.j2`](templates/.codex/config.toml.j2) parses the existing file, patches only the keys it owns, and writes the whole document back.
-
-## Custom agents
-
-Claude Code, Codex, and OpenCode share one template per custom agent. Configure its model and reasoning effort once for all three, with per-client overrides.
+Client settings override shared settings; an explicit effort overrides the selected alias's default effort. An agent's `<ID>` comes from its filename in that product (for example, `explorer.tpl` is linked as `general-explorer` in Claude Code and OpenCode, so its Claude Code override is `CLAUDE_CODE_SUBAGENT_GENERAL_EXPLORER_MODEL`).
 
 ```sh
 AGENTS_SUBAGENT_EXPLORER_MODEL=DEEPSEEK_FLASH
@@ -61,6 +35,91 @@ CODEX_SUBAGENT_EXPLORER_MODEL=GPT_LUNA
 CODEX_SUBAGENT_EXPLORER_REASONING_EFFORT=max
 ```
 
-Models accept registered alias or concrete model ID. Client settings override shared settings; an explicit effort overrides the selected alias's effort. An agent's ID is determined by its symlink name in each coding agent. For example, the explorer template is named general-explorer in Claude Code/OpenCode, and the per-client model variable for claude code is CLAUDE_CODE_SUBAGENT_GENERAL_EXPLORER_MODEL.
+### Models and endpoints
 
-Edit an agent's [definition](templates/.agents/agents/) to change its instructions.
+Chat endpoints and models are declared once through the [`.env` channel](../README.md#env-channel) (typically published by a private `secrets` profile) and adapted into each product's config at `package` time. Omitting the endpoint variables yields configs pointing at each product's official endpoint.
+
+| Variable | Meaning |
+|---|---|
+| `AGENTS_BASE_URL` | Shared gateway endpoint. |
+| `AGENTS_API_KEY` | Credential for that endpoint. |
+| `AGENTS_MODEL_PROVIDER` | Provider name, for products that require one. |
+| `AGENTS_<ALIAS>_MODEL` | Canonical model ID; declaring one registers `<ALIAS>`. A trailing `[1m]` marks a 1M-context deployment. |
+| `AGENTS_<ALIAS>_MODEL_NAME` | Display name shown in model pickers. |
+| `AGENTS_<ALIAS>_MODEL_DESCRIPTION` | Description shown under the name in model pickers. |
+| `AGENTS_<ALIAS>_REASONING_EFFORT` | Default reasoning effort: `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. |
+| `AGENTS_<ALIAS>_MODEL_MODALITIES` | Comma-separated input modalities (`text`, `image`, `audio`), defaulting to `text,image`. |
+| `AGENTS_MODEL_SUPPORTS_EFFORT_SUFFIX` | Set to `true` for gateways that select effort via a model-name suffix instead of a request parameter. |
+| `AGENTS_AUTO_COMPACT_LIMIT_1M` | Auto-compaction token budget for 1M-context models, shared across products. |
+
+### Multimodal
+
+Media, omni, and decision models are served by [multimodal-mcp](https://github.com/Vigilans/multimodal-mcp). Declarations are patched incrementally into `~/.agents/mcp/multimodal/config.toml` (upserting providers by name and models by `(provider, model)` so machine-local entries survive re-renders) and enable the `multimodal` plugin across supported products. Without any declared or existing models, the config file is removed and the plugin is not enabled.
+
+Multimodal aliases stay out of chat model pickers: agents address each model by its model ID, or by `<provider>/<model ID>` when multiple entries in the same category share an ID.
+
+| Variable | Meaning |
+|---|---|
+| `AGENTS_<CATEGORY>_<ALIAS>_MODEL` | Model ID for `<CATEGORY>` in `IMAGE`, `VIDEO`, `TTS`, `ASR`, `OCR`, `OMNI`, `DECISION`. |
+| `AGENTS_<CATEGORY>_<ALIAS>_MODEL_DESCRIPTION` | Description agents use to choose among models in the category. |
+| `AGENTS_<CATEGORY>_<ALIAS>_MODEL_PROVIDER` | `<ID>[/<endpoint>]`: provider serving the model (`<ID>` matched case-insensitively, `-` as `_`), with an optional endpoint override such as `gateway/ark` or `gateway/ark/systemone`. Defaults to `AGENTS_BASE_URL` with the `openai` endpoint under `AGENTS_MODEL_PROVIDER` (default `custom`). |
+| `AGENTS_<CATEGORY>_<ALIAS>_MODEL_CAPABILITIES` | Comma-separated [capabilities](https://github.com/Vigilans/multimodal-mcp#capabilities) (e.g. `generate,edit,reference`). Unset falls back to multimodal-mcp's API notes. |
+| `AGENTS_<CATEGORY>_<ALIAS>_MODEL_DEFAULT` | Set to `true` to mark this entry as the category's `[defaults]` target (auto-qualified as `<provider>/<model>` on ID collision). At most one `true` per category. |
+| `AGENTS_<ID>_PROVIDER_ENDPOINT` | Default API type for provider `<ID>` ([endpoints](https://github.com/Vigilans/multimodal-mcp#endpoints), including dialects like `vllm/openai`, `vllm/systemone`, `ark/systemone`); defaults to `openai`. Setting any `AGENTS_<ID>_PROVIDER*` variable declares `<ID>`. |
+| `AGENTS_<ID>_PROVIDER_BASE_URL` / `_API_KEY` | API root and credential for `<ID>`. Defaults to `AGENTS_BASE_URL` and `AGENTS_API_KEY`, except setting `_API_KEY` alone selects the endpoint's official API. URLs without a path receive the endpoint's default path. |
+| `AGENTS_<ID>_PROVIDER_<ENDPOINT>_BASE_URL` | Per-endpoint API root for gateways mounting each endpoint under its own prefix (underscores in `<ENDPOINT>` map to `/`). Replaces `_ENDPOINT` and `_BASE_URL` with per-provider `endpoints`. |
+| `AGENTS_<ID>_PROVIDER` | Display name agents see for `<ID>` when `<ID>` cannot spell it directly. Defaults to `<ID>` lowercased with `_` as `-`. |
+
+## Products
+
+Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code and Codex always render their configuration files so the local layout stays complete; their toggles control CLI installation, upgrades, and runtime sync. OpenCode's toggle controls whether its configuration files are rendered.
+
+| Product | Toggle | Default | Rules | Skills | MCP | Subagents | Multimodal |
+|---|---|---|---|---|---|---|---|
+| Claude Code | `AGENTS_CLAUDE_CODE` | `true` | `~/.claude/CLAUDE.md` symlink | `~/.claude/skills` symlink | Synced to user scope | `.claude/agents/*.md` | `multimodal` plugin |
+| Codex | `AGENTS_CODEX` | `true` | `~/.codex/AGENTS.md` symlink | Native `~/.agents/skills` | Merged into `config.toml` | `.codex/agents/*.toml` | `multimodal` plugin + modality hints |
+| OpenCode | `AGENTS_OPENCODE` | `false` | Falls back to `~/.claude/CLAUDE.md` | Native `~/.agents/skills` | Merged into `opencode.json` | `.config/opencode/agents/*.md` | `multimodal` plugin |
+
+### Claude Code
+
+- **Config**: Renders `~/.claude/settings.json` (endpoint, model aliases, custom model picker, plugins, permissions) and `.claude/agents/*.md`.
+- **Runtime** (gated by `AGENTS_CLAUDE_CODE`): Installs and updates the `claude` CLI, applies VS Code extension settings, syncs marketplaces/plugins from `settings.json`, and merges shared MCP servers into user scope.
+
+| Variable | Meaning |
+|---|---|
+| `AGENTS_CLAUDE_CODE` | Enable CLI installation/upgrade and runtime plugin/MCP sync (default `true`). |
+| `AGENTS_CLAUDE_CODE_ENABLED_MODELS` | Comma-separated model aliases enabled for Claude Code (case-insensitive; all registered aliases when unset). |
+| `AGENTS_CLAUDE_CODE_SUBSCRIPTION_LOGIN` | Set to `true` to retain Claude subscription authentication when the configured provider supports a separate auth header. |
+
+### Codex
+
+- **Config**: Patches `~/.codex/config.toml` incrementally (preserving runtime-managed selections, trusted projects, and unmanaged plugins/MCP servers), generates `~/.codex/models.json` from the bundled model catalog prototype, and renders `.codex/agents/*.toml`. Without `image` in a model's `AGENTS_<ALIAS>_MODEL_MODALITIES`, its prompt delegates visual inspection to `multimodal`; `audio` controls local audio input versus delegation.
+- **Runtime** (gated by `AGENTS_CODEX`): Installs and updates the standalone `codex` CLI and syncs enabled Codex plugins and hook trust.
+
+| Variable | Meaning |
+|---|---|
+| `AGENTS_CODEX` | Enable CLI installation/upgrade and runtime plugin sync (default `true`). |
+| `AGENTS_CODEX_ENABLED_MODELS` | Comma-separated model aliases enabled for Codex (case-insensitive; all registered aliases when unset). |
+| `AGENTS_CODEX_CHATGPT_LOGIN` | Set to `true` to require a ChatGPT/API-key login while keeping the gateway credential provider-scoped. |
+| `AGENTS_CODEX_AUTO_REVIEW_MODEL_OVERRIDE` | Approval-review model ID; unset preserves the upstream override or uses the sole enabled model with an upstream review policy. |
+| `AGENTS_CODEX_MULTI_AGENT_VERSION` | Multi-agent backend (`v1` or `v2`, default `v2`). Sets both the catalog version and matching feature flag. |
+
+### OpenCode
+
+- **Config** (gated by `AGENTS_OPENCODE`): Renders `~/.config/opencode/opencode.json` (custom provider, effort variants, shared MCP servers, plugins) and `.config/opencode/agents/*.md`. Reads global rules via the `~/.claude/CLAUDE.md` fallback and skills natively from `~/.agents/skills`.
+
+| Variable | Meaning |
+|---|---|
+| `AGENTS_OPENCODE` | Enable rendering of OpenCode configuration and subagent files (default `false`). |
+| `AGENTS_OPENCODE_ENABLED_MODELS` | Comma-separated model aliases enabled for OpenCode (case-insensitive; all registered aliases when unset). |
+
+## Lifecycle
+
+| Phase | Action |
+|---|---|
+| `prepare` | Checks out the `agents` submodule, ensures `node`, `jq`, and `ripgrep`, and installs/updates Codex CLI (when `AGENTS_CODEX=true`). |
+| `package` | Exports the Codex model catalog prototype into `build/` and renders all [templates/](templates/). |
+| `install` | Links `~/.claude/skills` to `~/.agents/skills`, stows the package, restores vendor skills, and runs enabled products' CLI install and plugin/MCP sync. |
+| `upgrade` | Re-runs `prepare`, `package`, and `stow`, updates vendor skills, and updates enabled products' CLIs, plugins, and MCP servers. |
+
+Rendered configs (`settings.json`, `config.toml`, `models.json`, `opencode.json`, `mcp.json`, `multimodal/config.toml`, `policy.json`, and generated subagent files) are `.gitignore`'d so generated output and runtime mutations do not dirty the repository. Codex's runtime-owned `auth.json` is ignored separately.

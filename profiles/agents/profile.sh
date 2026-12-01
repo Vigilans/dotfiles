@@ -16,6 +16,10 @@ depends=(shell)             # required profiles, auto-pulled into profiles to in
 after=()                    # order current profile after these during install
 before=()                   # order current profile before these during install
 
+# ---------------------------------------------------------------------------
+# Lifecycle
+# ---------------------------------------------------------------------------
+
 # Install upstream packages/binaries (brew, apt, github-release, etc.)
 prepare() {
     dotfiles_submodule_checkout "$PROFILE_ROOT/dotfiles/.local/share/agents"
@@ -44,23 +48,14 @@ prepare() {
         fi
     fi
 
-    _install_codex
+    if _agent_enabled AGENTS_CODEX true; then
+        _codex_install
+    fi
 }
 
 # Assemble files in dotfiles/ before stowing (clone plugins, build artifacts, etc.)
 package() {
-    # Codex requires every catalog entry to carry a full ModelInfo, including a
-    # ~20KB base_instructions prompt. Take it from the installed binary so the
-    # prompt matches the runtime, and fall back to upstream when Codex is absent.
-    mkdir -p "$PROFILE_ROOT/build"
-    if ! codex debug models --bundled > "$PROFILE_ROOT/build/codex-models.json" 2>/dev/null; then
-        curl -fsSL https://raw.githubusercontent.com/openai/codex/main/codex-rs/models-manager/models.json \
-            -o "$PROFILE_ROOT/build/codex-models.json" || {
-            echo "[agents] failed to obtain a Codex model catalog prototype" >&2
-            return 1
-        }
-    fi
-
+    _codex_export_models || return 1
     render_templates_nunjucks "$PROFILE_ROOT/templates" "$DOTFILES_PACKAGE"
 }
 
@@ -70,15 +65,19 @@ install() {
     # exist as real dirs before stow — otherwise stow would fold those paths
     # into symlinks pointing at the repo, redirecting npx skills' real-dir
     # writes and Claude Code's runtime state into the dotfiles tree.
-    _install_skills_link "$HOME/.agents/skills" "$HOME/.claude/skills" "$HOME/.config/opencode/skills"
+    _install_skills_link "$HOME/.agents/skills" "$HOME/.claude/skills"
     mkdir -p "$DOTFILES_HOME/.codex"
     stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
     _install_vendor_skills
-    _install_claude_code install &&
-        _sync_claude_plugins install &&
-        _sync_claude_mcp
-    command -v codex &>/dev/null &&
-        _sync_codex_plugins
+    if _agent_enabled AGENTS_CLAUDE_CODE true; then
+        _claude_install install &&
+            _claude_sync_plugins install &&
+            _claude_sync_mcp
+    fi
+    if _agent_enabled AGENTS_CODEX true; then
+        command -v codex &>/dev/null &&
+            _codex_sync_plugins
+    fi
 }
 
 # Re-prepare and update runtime components
@@ -88,16 +87,32 @@ upgrade() {
     stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" . || return 1
     _install_vendor_skills
     npx -y skills update -g -y
-    _install_claude_code upgrade &&
-        _sync_claude_plugins upgrade &&
-        _sync_claude_mcp
-    command -v codex &>/dev/null &&
-        _sync_codex_plugins
+    if _agent_enabled AGENTS_CLAUDE_CODE true; then
+        _claude_install upgrade &&
+            _claude_sync_plugins upgrade &&
+            _claude_sync_mcp
+    fi
+    if _agent_enabled AGENTS_CODEX true; then
+        command -v codex &>/dev/null &&
+            _codex_sync_plugins
+    fi
 }
 
 # Unstow dotfiles from $DOTFILES_HOME and clean up
 uninstall() {
     stow -v -D -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
+}
+
+# ---------------------------------------------------------------------------
+# Shared helpers
+# ---------------------------------------------------------------------------
+
+# Product feature toggles. A value of "true" enables the product's runtime
+# installation/sync; anything else disables it. Unset falls back to default.
+_agent_enabled() {
+    local var="$1" default="${2:-true}"
+    local val="${!var:-$default}"
+    [ "$val" = "true" ]
 }
 
 # Symlink each agent's skills dir to the shared ~/.agents/skills, so all agents
@@ -145,27 +160,11 @@ _install_vendor_skills() {
     done < <(jq -r '.skills | to_entries[] | "\(.key)\t\(.value.source)"' "$lock")
 }
 
-_install_codex() {
-    case "$(dotfiles_current_os)" in
-        linux|macos)
-            (
-                set -o pipefail
-                curl -fsSL https://chatgpt.com/codex/install.sh |
-                    CODEX_NON_INTERACTIVE=1 \
-                    PATH="${CODEX_INSTALL_DIR:-$HOME/.local/bin}:$PATH" sh
-            )
-            ;;
-        windows)
-            # The installer unpacks with `tar`; it must resolve to Windows'
-            # bsdtar, since Git's GNU tar reads `C:\...` as a remote host.
-            CODEX_NON_INTERACTIVE=1 PATH="$(cygpath -u "$SYSTEMROOT")/System32:$PATH" \
-                powershell.exe -NoProfile -Command 'irm https://chatgpt.com/codex/install.ps1 | iex' || return 1
-            export PATH="${CODEX_INSTALL_DIR:-$(cygpath -u "$LOCALAPPDATA")/Programs/OpenAI/Codex/bin}:$PATH"
-            ;;
-    esac
-}
+# ---------------------------------------------------------------------------
+# Claude Code
+# ---------------------------------------------------------------------------
 
-_install_claude_code() {
+_claude_install() {
     local mode="${1:-install}"
 
     if ! command -v claude &>/dev/null; then
@@ -185,8 +184,65 @@ _install_claude_code() {
         claude update || return 1
     fi
 
-    _configure_vscode || return 1
+    _claude_configure_vscode || return 1
     command -v claude &>/dev/null
+}
+
+# Apply the Claude Code extension settings to existing local and Remote SSH
+# VS Code settings.
+_claude_configure_vscode() {
+    local settings=("$HOME/.vscode-server/data/Machine/settings.json")
+    case "$(dotfiles_current_os)" in
+        linux) settings+=("${XDG_CONFIG_HOME:-$HOME/.config}/Code/User/settings.json") ;;
+        macos) settings+=("$HOME/Library/Application Support/Code/User/settings.json") ;;
+        windows) settings+=("$(cygpath -u "$APPDATA")/Code/User/settings.json") ;;
+    esac
+
+    local existing=() file
+    for file in "${settings[@]}"; do
+        [ -f "$file" ] && existing+=("$file")
+    done
+    [ ${#existing[@]} -gt 0 ] || return 0
+
+    npx --yes -p jsonc-parser@^3 node - "${existing[@]}" <<'JS'
+        const path = require('path');
+        const fs = require('fs');
+        const npxBin = process.env.PATH.split(path.delimiter).find(p => /[\/\\]_npx[\/\\].+[\/\\]node_modules[\/\\]\.bin$/.test(p));
+        const jsonc = require(require.resolve('jsonc-parser', { paths: [npxBin.replace(/[\/\\]\.bin$/, '')] }));
+
+        const values = {
+            'claudeCode.initialPermissionMode': 'bypassPermissions',
+            'claudeCode.allowDangerouslySkipPermissions': true
+        };
+
+        for (const file of process.argv.slice(2)) {
+            const text = fs.readFileSync(file, 'utf8');
+            const source = text.trim() ? text : '{}';
+            const errors = [];
+            const root = jsonc.parseTree(source, errors, { allowTrailingComma: true });
+            if (errors.length || root?.type !== 'object') {
+                throw new Error(`${file} is not a valid JSONC object`);
+            }
+
+            const eol = text.includes('\r\n') ? '\r\n' : '\n';
+            const indent = text.match(/^[ \t]+(?=")/m)?.[0];
+            const formattingOptions = {
+                insertSpaces: !indent?.includes('\t'),
+                tabSize: indent?.length || 4,
+                eol
+            };
+            let edited = source;
+            for (const [key, value] of Object.entries(values)) {
+                const current = jsonc.findNodeAtLocation(root, [key]);
+                if (current && jsonc.getNodeValue(current) === value) continue;
+                edited = jsonc.applyEdits(edited, jsonc.modify(edited, [key], value, { formattingOptions }));
+            }
+            if (edited !== source) {
+                fs.writeFileSync(file, edited);
+                console.log(`[agents] configured VS Code in ${file}`);
+            }
+        }
+JS
 }
 
 # Sync plugins and their marketplaces against ~/.claude/settings.json.
@@ -196,7 +252,7 @@ _install_claude_code() {
 #   mode=upgrade: install missing, `plugin update` already-installed.
 # Marketplace sync runs first either way: unregistered → add (clones source);
 # already-registered → update (pulls catalog). One network call per marketplace.
-_sync_claude_plugins() {
+_claude_sync_plugins() {
     local mode="${1:-install}"
     local settings="$HOME/.claude/settings.json"
     [ -f "$settings" ] || return 0
@@ -250,7 +306,7 @@ _sync_claude_plugins() {
 # Sync shared MCP servers from ~/.agents/mcp/mcp.json into Claude Code's user
 # scope, and register `multimodal` directly when the plugin is enabled so its
 # tools use mcp__multimodal__* while the plugin's bundled server is denied.
-_sync_claude_mcp() {
+_claude_sync_mcp() {
     command -v claude &>/dev/null || {
         echo "[agents] claude CLI not on PATH, skipping MCP sync" >&2
         return 0
@@ -309,7 +365,45 @@ _sync_claude_mcp() {
     return "$rc"
 }
 
-_sync_codex_plugins() {
+# ---------------------------------------------------------------------------
+# Codex
+# ---------------------------------------------------------------------------
+
+_codex_install() {
+    case "$(dotfiles_current_os)" in
+        linux|macos)
+            (
+                set -o pipefail
+                curl -fsSL https://chatgpt.com/codex/install.sh |
+                    CODEX_NON_INTERACTIVE=1 \
+                    PATH="${CODEX_INSTALL_DIR:-$HOME/.local/bin}:$PATH" sh
+            )
+            ;;
+        windows)
+            # The installer unpacks with `tar`; it must resolve to Windows'
+            # bsdtar, since Git's GNU tar reads `C:\...` as a remote host.
+            CODEX_NON_INTERACTIVE=1 PATH="$(cygpath -u "$SYSTEMROOT")/System32:$PATH" \
+                powershell.exe -NoProfile -Command 'irm https://chatgpt.com/codex/install.ps1 | iex' || return 1
+            export PATH="${CODEX_INSTALL_DIR:-$(cygpath -u "$LOCALAPPDATA")/Programs/OpenAI/Codex/bin}:$PATH"
+            ;;
+    esac
+}
+
+# Codex requires every catalog entry to carry a full ModelInfo, including a
+# ~20KB base_instructions prompt. Take it from the installed binary so the
+# prompt matches the runtime, and fall back to upstream when Codex is absent.
+_codex_export_models() {
+    mkdir -p "$PROFILE_ROOT/build"
+    if ! codex debug models --bundled > "$PROFILE_ROOT/build/codex-models.json" 2>/dev/null; then
+        curl -fsSL https://raw.githubusercontent.com/openai/codex/main/codex-rs/models-manager/models.json \
+            -o "$PROFILE_ROOT/build/codex-models.json" || {
+            echo "[agents] failed to obtain a Codex model catalog prototype" >&2
+            return 1
+        }
+    fi
+}
+
+_codex_sync_plugins() {
     config="$HOME/.codex/config.toml" npx --yes -p smol-toml@^1 node <<'JS'
         const path = require('path');
         const fs = require('fs');
@@ -371,63 +465,6 @@ _sync_codex_plugins() {
 
             server.stdin.end();
         })().catch(error => { console.error(`[agents] ${error.message}`); server?.kill(); process.exitCode = 1; });
-JS
-}
-
-# Apply the Claude Code extension settings to existing local and Remote SSH
-# VS Code settings.
-_configure_vscode() {
-    local settings=("$HOME/.vscode-server/data/Machine/settings.json")
-    case "$(dotfiles_current_os)" in
-        linux) settings+=("${XDG_CONFIG_HOME:-$HOME/.config}/Code/User/settings.json") ;;
-        macos) settings+=("$HOME/Library/Application Support/Code/User/settings.json") ;;
-        windows) settings+=("$(cygpath -u "$APPDATA")/Code/User/settings.json") ;;
-    esac
-
-    local existing=() file
-    for file in "${settings[@]}"; do
-        [ -f "$file" ] && existing+=("$file")
-    done
-    [ ${#existing[@]} -gt 0 ] || return 0
-
-    npx --yes -p jsonc-parser@^3 node - "${existing[@]}" <<'JS'
-        const path = require('path');
-        const fs = require('fs');
-        const npxBin = process.env.PATH.split(path.delimiter).find(p => /[\/\\]_npx[\/\\].+[\/\\]node_modules[\/\\]\.bin$/.test(p));
-        const jsonc = require(require.resolve('jsonc-parser', { paths: [npxBin.replace(/[\/\\]\.bin$/, '')] }));
-
-        const values = {
-            'claudeCode.initialPermissionMode': 'bypassPermissions',
-            'claudeCode.allowDangerouslySkipPermissions': true
-        };
-
-        for (const file of process.argv.slice(2)) {
-            const text = fs.readFileSync(file, 'utf8');
-            const source = text.trim() ? text : '{}';
-            const errors = [];
-            const root = jsonc.parseTree(source, errors, { allowTrailingComma: true });
-            if (errors.length || root?.type !== 'object') {
-                throw new Error(`${file} is not a valid JSONC object`);
-            }
-
-            const eol = text.includes('\r\n') ? '\r\n' : '\n';
-            const indent = text.match(/^[ \t]+(?=")/m)?.[0];
-            const formattingOptions = {
-                insertSpaces: !indent?.includes('\t'),
-                tabSize: indent?.length || 4,
-                eol
-            };
-            let edited = source;
-            for (const [key, value] of Object.entries(values)) {
-                const current = jsonc.findNodeAtLocation(root, [key]);
-                if (current && jsonc.getNodeValue(current) === value) continue;
-                edited = jsonc.applyEdits(edited, jsonc.modify(edited, [key], value, { formattingOptions }));
-            }
-            if (edited !== source) {
-                fs.writeFileSync(file, edited);
-                console.log(`[agents] configured VS Code in ${file}`);
-            }
-        }
 JS
 }
 

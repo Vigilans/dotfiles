@@ -1,3 +1,26 @@
+{% macro agent_enabled(var, default="true") -%}
+{%- set val = os.environ[var] if (var in os.environ and os.environ[var]) else default -%}
+{{- "true" if val == "true" else "" -}}
+{%- endmacro %}
+
+{% macro multimodal_enabled() -%}
+{%- set found = false -%}
+{%- for key, val in os.environ -%}
+{%-   if r/^AGENTS_(IMAGE|ASR|OCR|TTS|VIDEO|OMNI|DECISION)_.+_MODEL$/.test(key) -%}
+{%-     set found = true -%}
+{%-   endif -%}
+{%- endfor -%}
+{%- if not found -%}
+{%-   set existing_mm = toml.parse(fs.readFile(DOTFILES_HOME + "/.agents/mcp/multimodal/config.toml") or fs.readFile(dst + "/.agents/mcp/multimodal/config.toml") or "") -%}
+{%-   for category, list in existing_mm.models or {} -%}
+{%-     if list | length -%}
+{%-       set found = true -%}
+{%-     endif -%}
+{%-   endfor -%}
+{%- endif -%}
+{{- "true" if found else "" -}}
+{%- endmacro %}
+
 {% macro resolve_model(selector, effort, default_effort="") -%}
 {%- set selector = selector or "" %}
 {%- set alias = selector.toUpperCase() | replace("-", "_") %}
@@ -54,6 +77,8 @@
 {%- else %}
 {%-   set _ = fail("unsupported agent output path: " + relative_path) %}
 {%- endif %}
+{%- if client == "OPENCODE" and (agent_enabled("AGENTS_OPENCODE", "false") | trim) != "true" -%}
+{%- else -%}
 {%- set filename = relative_path.split("/") | last %}
 {%- set name = filename.slice(0, filename.lastIndexOf(".")) %}
 {%- set key = name.toUpperCase().replaceAll("-", "_") %}
@@ -114,6 +139,7 @@ effort: {{ model.effort | dump }}
 
 {{ instructions }}
 {% endif -%}
+{%- endif -%}
 {%- endmacro %}
 
 {% macro visual_instructions() -%}
