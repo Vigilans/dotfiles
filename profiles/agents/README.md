@@ -70,15 +70,28 @@ Multimodal aliases stay out of chat model pickers: agents address each model by 
 | `AGENTS_<ID>_PROVIDER_<ENDPOINT>_BASE_URL` | Per-endpoint API root for gateways mounting each endpoint under its own prefix (underscores in `<ENDPOINT>` map to `/`). Replaces `_ENDPOINT` and `_BASE_URL` with per-provider `endpoints`. |
 | `AGENTS_<ID>_PROVIDER` | Display name agents see for `<ID>` when `<ID>` cannot spell it directly. Defaults to `<ID>` lowercased with `_` as `-`. |
 
+### Machines
+
+Remote machines shared across products are declared once as a JSON array. The default path is `~/.agents/machines.json`, and `AGENTS_MACHINES_FILE` overrides it. Entries follow `herdr-core`'s [`Machine` schema](https://github.com/herdrdev/herdr-core/blob/master/schema/hc.openrpc.json) and carry a `machine_id` field matching `/etc/machine-id` on Linux, `IOPlatformUUID` on macOS, or `MachineGuid` on Windows so each host identifies and excludes itself. Use OpenSSH `Host` aliases for `target` on shared entries. Entries with `via: true` or `temporary: true` apply only to Herdr.
+
+```json
+[{ "name": "box", "target": "box", "id": "<32-hex>", "machine_id": "<os-machine-id>" }]
+```
+
+| Variable | Meaning |
+|---|---|
+| `AGENTS_MACHINES_FILE` | Path to the shared machine list (defaults to `~/.agents/machines.json`). |
+
 ## Products
 
-Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code and Codex always render their configuration files so the local layout stays complete; their toggles control CLI installation, upgrades, and runtime sync. OpenCode's toggle controls whether its configuration files are rendered.
+Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code and Codex always render their configuration files so the local layout stays complete; their toggles control CLI installation, upgrades, and runtime sync. OpenCode's toggle controls whether its configuration files are rendered, and Herdr's toggle controls `herdr-core` installation, upgrades, skill sync, and machine sync.
 
-| Product | Toggle | Default | Rules | Skills | MCP | Subagents | Multimodal |
-|---|---|---|---|---|---|---|---|
-| Claude Code | `AGENTS_CLAUDE_CODE` | `true` | `~/.claude/CLAUDE.md` symlink | `~/.claude/skills` symlink | Synced to user scope | `.claude/agents/*.md` | `multimodal` plugin |
-| Codex | `AGENTS_CODEX` | `true` | `~/.codex/AGENTS.md` symlink | Native `~/.agents/skills` | Merged into `config.toml` | `.codex/agents/*.toml` | `multimodal` plugin + modality hints |
-| OpenCode | `AGENTS_OPENCODE` | `false` | Falls back to `~/.claude/CLAUDE.md` | Native `~/.agents/skills` | Merged into `opencode.json` | `.config/opencode/agents/*.md` | `multimodal` plugin |
+| Product | Toggle | Default | Rules | Skills | MCP | Subagents | Multimodal | Machines |
+|---|---|---|---|---|---|---|---|---|
+| Claude Code | `AGENTS_CLAUDE_CODE` | `true` | `~/.claude/CLAUDE.md` symlink | `~/.claude/skills` symlink | Synced to user scope | `.claude/agents/*.md` | `multimodal` plugin | — |
+| Codex | `AGENTS_CODEX` | `true` | `~/.codex/AGENTS.md` symlink | Native `~/.agents/skills` | Merged into `config.toml` | `.codex/agents/*.toml` | `multimodal` plugin + modality hints | — |
+| OpenCode | `AGENTS_OPENCODE` | `false` | Falls back to `~/.claude/CLAUDE.md` | Native `~/.agents/skills` | Merged into `opencode.json` | `.config/opencode/agents/*.md` | `multimodal` plugin | — |
+| Herdr | `AGENTS_HERDR` | `false` | — | `herdr-core` stub | — | — | — | `core.json` + `machines.json` sync |
 
 ### Claude Code
 
@@ -113,13 +126,21 @@ Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code an
 | `AGENTS_OPENCODE` | Enable rendering of OpenCode configuration and subagent files (default `false`). |
 | `AGENTS_OPENCODE_ENABLED_MODELS` | Comma-separated model aliases enabled for OpenCode (case-insensitive; all registered aliases when unset). |
 
+### Herdr
+
+- **Runtime** (gated by `AGENTS_HERDR`): Installs and updates `herdr-core` (`hc`) along with the `herdr-core` skill stub in `~/.agents/skills/herdr-core`. When [Machines](#machines) is present, it seeds `core.json` for a matching local `machine_id` and merges the remaining machines into `herdr-core`'s `machines.json`, preserving runtime-observed versions, linger state, and unmanaged entries.
+
+| Variable | Meaning |
+|---|---|
+| `AGENTS_HERDR` | Enable `herdr-core` installation, upgrade, skill stub, and machine sync (default `false`). |
+
 ## Lifecycle
 
 | Phase | Action |
 |---|---|
 | `prepare` | Checks out the `agents` submodule, ensures `node`, `jq`, and `ripgrep`, and installs/updates Codex CLI (when `AGENTS_CODEX=true`). |
 | `package` | Exports the Codex model catalog prototype into `build/` and renders all [templates/](templates/). |
-| `install` | Links `~/.claude/skills` to `~/.agents/skills`, stows the package, restores vendor skills, and runs enabled products' CLI install and plugin/MCP sync. |
-| `upgrade` | Re-runs `prepare`, `package`, and `stow`, updates vendor skills, and updates enabled products' CLIs, plugins, and MCP servers. |
+| `install` | Links `~/.claude/skills` to `~/.agents/skills`, stows the package, restores vendor skills, and runs enabled products' CLI install and runtime sync. |
+| `upgrade` | Re-runs `prepare`, `package`, and `stow`, updates vendor skills, and updates enabled products' CLIs and runtime state. |
 
 Rendered configs (`settings.json`, `config.toml`, `models.json`, `opencode.json`, `mcp.json`, `multimodal/config.toml`, `policy.json`, and generated subagent files) are `.gitignore`'d so generated output and runtime mutations do not dirty the repository. Codex's runtime-owned `auth.json` is ignored separately.

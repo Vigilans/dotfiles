@@ -78,6 +78,10 @@ install() {
         command -v codex &>/dev/null &&
             _codex_sync_plugins
     fi
+    if _agent_enabled AGENTS_HERDR false; then
+        _herdr_install install &&
+            _herdr_sync_machines
+    fi
 }
 
 # Re-prepare and update runtime components
@@ -96,6 +100,10 @@ upgrade() {
         command -v codex &>/dev/null &&
             _codex_sync_plugins
     fi
+    if _agent_enabled AGENTS_HERDR false; then
+        _herdr_install upgrade &&
+            _herdr_sync_machines
+    fi
 }
 
 # Unstow dotfiles from $DOTFILES_HOME and clean up
@@ -113,6 +121,15 @@ _agent_enabled() {
     local var="$1" default="${2:-true}"
     local val="${!var:-$default}"
     [ "$val" = "true" ]
+}
+
+# OS-level stable machine identifier, matching herdr-core's platform probes.
+_machine_id() {
+    case "$(dotfiles_current_os)" in
+        linux)   tr -d '[:space:]' < /etc/machine-id 2>/dev/null | grep -vx uninitialized || true ;;
+        macos)   ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | awk -F'"' '/IOPlatformUUID/ {print $4; exit}' ;;
+        windows) reg query 'HKLM\SOFTWARE\Microsoft\Cryptography' /v MachineGuid 2>/dev/null | awk '/MachineGuid/ {print $NF; exit}' | tr -d '\r' ;;
+    esac
 }
 
 # Symlink each agent's skills dir to the shared ~/.agents/skills, so all agents
@@ -468,6 +485,119 @@ _codex_sync_plugins() {
             server.stdin.end();
         })().catch(error => { console.error(`[agents] ${error.message}`); server?.kill(); process.exitCode = 1; });
 JS
+}
+
+# ---------------------------------------------------------------------------
+# Herdr
+# ---------------------------------------------------------------------------
+
+_herdr_state_root() {
+    local base="${XDG_STATE_HOME:-$HOME/.local/state}"
+    if [ -z "${XDG_STATE_HOME:-}" ] && [ "$(dotfiles_current_os)" = "windows" ]; then
+        base="$(cygpath -u "$LOCALAPPDATA")"
+    fi
+    printf '%s/herdr-core\n' "$base"
+}
+
+_herdr_install() {
+    local mode="${1:-install}"
+
+    if ! command -v herdr-core &>/dev/null; then
+        case "$(dotfiles_current_os)" in
+            linux|macos)
+                (
+                    set -o pipefail
+                    curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+                ) || return 1
+                export PATH="${HC_INSTALL_DIR:-$HOME/.local/bin}:$PATH"
+                ;;
+            windows)
+                PATH="$(cygpath -u "$SYSTEMROOT")/System32:$PATH" \
+                    powershell.exe -NoProfile -Command 'irm https://releases.herdr.dev/core/install.ps1 | iex' || return 1
+                export PATH="${HC_INSTALL_DIR:-$(cygpath -u "$LOCALAPPDATA")/Programs/herdr-core}:$PATH"
+                ;;
+        esac
+    elif [ "$mode" = "upgrade" ]; then
+        herdr-core update || return 1
+    fi
+
+    # Keep the conditional herdr-core skill's lockfile under herdr-core's own
+    # state root so ~/.agents/.skill-lock.json stays clean for non-Herdr hosts.
+    local state_root
+    state_root=$(_herdr_state_root)
+    if [ ! -d "$HOME/.agents/skills/herdr-core" ]; then
+        mkdir -p "$state_root"
+        XDG_STATE_HOME="$state_root" npx -y skills add -g -y herdrdev/herdr-core -s herdr-core </dev/null || return 1
+    elif [ "$mode" = "upgrade" ] && [ -f "$state_root/skills/.skill-lock.json" ]; then
+        XDG_STATE_HOME="$state_root" npx -y skills update -g -y </dev/null || return 1
+    fi
+
+    command -v herdr-core &>/dev/null
+}
+
+# Seed core.json (when absent and matched by OS machine_id) and incrementally
+# merge shared machines from AGENTS_MACHINES_FILE into herdr-core's state dir,
+# excluding this host and preserving runtime-observed version/linger fields.
+_herdr_sync_machines() {
+    local src="${AGENTS_MACHINES_FILE:-$HOME/.agents/machines.json}"
+    [ -f "$src" ] || return 0
+
+    local state="$(_herdr_state_root)/${HC_SESSION:-default}"
+    local mid core_id="" cur='[]' next
+    mid=$(_machine_id)
+
+    mkdir -p "$state"
+    if [ ! -f "$state/core.json" ] && [ -n "$mid" ]; then
+        jq -e --arg m "$mid" '
+            first(.[] | select(
+                (.machine_id // "" | ascii_downcase) == ($m | ascii_downcase)
+                and (.id | type == "string" and length > 0)
+                and (.name | type == "string" and length > 0)
+            ) | {id, name})
+        ' "$src" > "$state/core.json.tmp" 2>/dev/null \
+            && mv "$state/core.json.tmp" "$state/core.json" \
+            || rm -f "$state/core.json.tmp"
+    fi
+
+    [ -s "$state/core.json" ] && core_id=$(jq -r '.id // empty' "$state/core.json")
+    [ -s "$state/machines.json" ] && cur=$(cat "$state/machines.json")
+
+    next=$(jq --arg m "$mid" --arg id "$core_id" --argjson cur "$cur" '
+        ($cur | INDEX(.id)) as $old |
+        ([.[] | select(
+            (.id | type == "string" and length > 0)
+            and ($m == "" or (.machine_id // "" | ascii_downcase) != ($m | ascii_downcase))
+            and ($id == "" or .id != $id)
+        ) | ($old[.id] // {}) as $o | {
+            name,
+            target,
+            via: (.via // false),
+            temporary: (.temporary // false),
+            session: (.session // null),
+            id,
+            host: (.host // $o.host // .name),
+            version: (($o.version | select(type == "string" and length > 0)) // .version // ""),
+            keeps_running_after_logout: (
+                if $o.keeps_running_after_logout != null then $o.keeps_running_after_logout
+                elif .keeps_running_after_logout != null then .keeps_running_after_logout
+                else null end
+            ),
+            logout_linger_user: ($o.logout_linger_user // .logout_linger_user // null)
+        }]) as $managed |
+        ($managed | map(.id)) as $ids |
+        $managed + [$cur[] | select(.id as $k | ($ids | index($k)) == null)]
+    ' "$src") || return 1
+
+    if ! jq -ne --argjson a "$cur" --argjson b "$next" '$a == $b' >/dev/null 2>&1; then
+        printf '%s\n' "$next" > "$state/machines.json.tmp" \
+            && mv "$state/machines.json.tmp" "$state/machines.json"
+        if command -v herdr-core &>/dev/null; then
+            case "$(dotfiles_current_os)" in
+                windows) herdr-core server status >/dev/null 2>&1 && herdr-core server restart >/dev/null 2>&1 || true ;;
+                *)       pgrep -x herdr-core >/dev/null 2>&1 && herdr-core server restart >/dev/null 2>&1 || true ;;
+            esac
+        fi
+    fi
 }
 
 if [ "$0" = "$BASH_SOURCE" ]; then
