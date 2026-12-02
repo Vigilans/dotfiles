@@ -99,7 +99,7 @@ Profile picks the engine matching its toolchain:
 
 | Engine | Helper | Loader |
 |---|---|---|
-| Nunjucks (Node) | `render_templates_nunjucks` | `npx -p nunjucks@^3` |
+| Nunjucks (Bun) | `render_templates_nunjucks` | `bun -i` (`nunjucks@^3`) |
 | Jinja2 (Python) | (add when needed) | `uv run --with jinja2` |
 | gomplate (Go) | (add when needed) | `go run github.com/hairyhenderson/gomplate/v4/cmd/gomplate@latest` |
 

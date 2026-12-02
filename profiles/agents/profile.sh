@@ -23,7 +23,7 @@ before=()                   # order current profile before these during install
 # Install upstream packages/binaries (brew, apt, github-release, etc.)
 prepare() {
     dotfiles_submodule_checkout "$PROFILE_ROOT/dotfiles/.local/share/agents"
-    dotfiles_ensure_node || return 1
+    dotfiles_ensure_bun || return 1
 
     if ! command -v jq &>/dev/null \
         || ! command -v rg &>/dev/null; then
@@ -63,7 +63,7 @@ package() {
 install() {
     # Skills link runs first so $HOME/.agents/skills and each target's parent
     # exist as real dirs before stow — otherwise stow would fold those paths
-    # into symlinks pointing at the repo, redirecting npx skills' real-dir
+    # into symlinks pointing at the repo, redirecting skills CLI real-dir
     # writes and Claude Code's runtime state into the dotfiles tree.
     _install_skills_link "$HOME/.agents/skills" "$HOME/.claude/skills"
     mkdir -p "$DOTFILES_HOME/.codex"
@@ -90,7 +90,7 @@ upgrade() {
     package
     stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" . || return 1
     _install_vendor_skills
-    npx -y skills update -g -y
+    bun x --bun skills update -g -y
     if _agent_enabled AGENTS_CLAUDE_CODE true; then
         _claude_install upgrade &&
             _claude_sync_plugins upgrade &&
@@ -133,7 +133,7 @@ _machine_id() {
 }
 
 # Symlink each agent's skills dir to the shared ~/.agents/skills, so all agents
-# see both vendor (real dirs from npx skills) and own (stowed) skills without
+# see both vendor (real dirs from skills CLI) and own (stowed) skills without
 # each maintaining its own copy.
 _install_skills_link() {
     local source="$1"
@@ -173,7 +173,7 @@ _install_vendor_skills() {
     while IFS=$'\t' read -r skill source; do
         [ -d "$HOME/.agents/skills/$skill" ] && continue
         echo "[agents] installing skill $skill from $source"
-        npx -y skills add -g -y "$source" -s "$skill" </dev/null
+        bun x --bun skills add -g -y "$source" -s "$skill" </dev/null
     done < <(jq -r '.skills | to_entries[] | "\(.key)\t\(.value.source)"' "$lock")
 }
 
@@ -221,11 +221,9 @@ _claude_configure_vscode() {
     done
     [ ${#existing[@]} -gt 0 ] || return 0
 
-    npx --yes -p jsonc-parser@^3 node - "${existing[@]}" <<'JS'
-        const path = require('path');
-        const fs = require('fs');
-        const npxBin = process.env.PATH.split(path.delimiter).find(p => /[\/\\]_npx[\/\\].+[\/\\]node_modules[\/\\]\.bin$/.test(p));
-        const jsonc = require(require.resolve('jsonc-parser', { paths: [npxBin.replace(/[\/\\]\.bin$/, '')] }));
+    bun -i - "${existing[@]}" <<'JS'
+        import fs from 'node:fs';
+        import * as jsonc from 'jsonc-parser@^3';
 
         const values = {
             'claudeCode.initialPermissionMode': 'bypassPermissions',
@@ -423,19 +421,16 @@ _codex_export_models() {
 }
 
 _codex_sync_plugins() {
-    config="$HOME/.codex/config.toml" npx --yes -p smol-toml@^1 node <<'JS'
-        const path = require('path');
-        const fs = require('fs');
-        const { execFileSync, spawn } = require('node:child_process');
-        const { createInterface } = require('node:readline');
+    config="$HOME/.codex/config.toml" bun - <<'JS'
+        import fs from 'node:fs';
+        import { execFileSync, spawn } from 'node:child_process';
+        import { createInterface } from 'node:readline';
 
-        const npxBin = process.env.PATH.split(path.delimiter).find(p => /[\/\\]_npx[\/\\].+[\/\\]node_modules[\/\\]\.bin$/.test(p));
-        const toml = require(require.resolve('smol-toml', { paths: [npxBin.replace(/[\/\\]\.bin$/, '')] }));
         const run = (...args) => execFileSync('codex', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
         let server;
 
         (async () => {
-            const config = toml.parse(fs.readFileSync(process.env.config, 'utf8'));
+            const config = Bun.TOML.parse(fs.readFileSync(process.env.config, 'utf8'));
             const enabled = new Set(Object.entries(config.plugins || {})
                 .filter(([, plugin]) => plugin.enabled).map(([id]) => id));
 
@@ -527,9 +522,9 @@ _herdr_install() {
     state_root=$(_herdr_state_root)
     if [ ! -d "$HOME/.agents/skills/herdr-core" ]; then
         mkdir -p "$state_root"
-        XDG_STATE_HOME="$state_root" npx -y skills add -g -y herdrdev/herdr-core -s herdr-core </dev/null || return 1
+        XDG_STATE_HOME="$state_root" bun x --bun skills add -g -y herdrdev/herdr-core -s herdr-core </dev/null || return 1
     elif [ "$mode" = "upgrade" ] && [ -f "$state_root/skills/.skill-lock.json" ]; then
-        XDG_STATE_HOME="$state_root" npx -y skills update -g -y </dev/null || return 1
+        XDG_STATE_HOME="$state_root" bun x --bun skills update -g -y </dev/null || return 1
     fi
 
     command -v herdr-core &>/dev/null

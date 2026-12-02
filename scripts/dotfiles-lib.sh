@@ -694,27 +694,56 @@ dotfiles_ensure_node() {
     fi
 }
 
+dotfiles_ensure_bun() {
+    command -v bun &>/dev/null && return 0
+
+    local bun_bin="${BUN_INSTALL:-$HOME/.bun}/bin"
+    if [ -x "$bun_bin/bun" ] || [ -x "$bun_bin/bun.exe" ]; then
+        export PATH="$bun_bin:$PATH"
+        return 0
+    fi
+
+    case "$(dotfiles_current_os)" in
+        linux|macos)
+            (
+                set -o pipefail
+                curl -fsSL https://bun.sh/install | bash
+            ) || return 1
+            export PATH="$bun_bin:$PATH"
+            ;;
+        windows)
+            if command -v winget &>/dev/null; then
+                _dotfiles_winget_install Oven-sh.Bun || return 1
+            else
+                powershell.exe -NoProfile -Command 'irm https://bun.sh/install.ps1 | iex' || return 1
+                export PATH="$bun_bin:$PATH"
+            fi
+            ;;
+        *)
+            echo "ERROR: unsupported OS for bun installation" >&2
+            return 1
+            ;;
+    esac
+
+    command -v bun &>/dev/null
+}
+
 # Render Nunjucks templates from <src> tree to <dst> tree, mirroring structure
 # and stripping the .j2 suffix. Non-.j2 files are ignored. Context is
 # process.env — vars published via the .env channel are accessible as
 # {{ VAR_NAME }} in templates. os.platform identifies the rendering platform;
 # relative_path is the output path relative to dst.
 #
-# nunjucks is loaded ephemerally via npx (cached in ~/.npm/_npx after first
-# call). npx adds the install dir to PATH but not to node's require resolution,
-# so we extract _npx/<hash>/node_modules from PATH and pass it explicitly to
-# require.resolve. This avoids committing package.json/node_modules to the
-# repo and avoids npm install -g.
+# Dependencies are loaded ephemerally via `bun -i` (--install=fallback, cached
+# in Bun's global cache), avoiding any committed package.json or node_modules.
 render_templates_nunjucks() {
     local src="$1" dst="$2"
     [ -d "$src" ] || return 0
-    src="$src" dst="$dst" npx --yes -p nunjucks@^3 -p smol-toml@^1 node - <<'JS'
-        const path = require('path');
-        const fs = require('fs');
-        const npxBin = process.env.PATH.split(path.delimiter).find(p => /[\/\\]_npx[\/\\].+[\/\\]node_modules[\/\\]\.bin$/.test(p));
-        const resolveFromNpx = name => require(require.resolve(name, { paths: [npxBin.replace(/[\/\\]\.bin$/, '')] }));
-        const nunjucks = resolveFromNpx('nunjucks');
-        const toml = resolveFromNpx('smol-toml');
+    src="$src" dst="$dst" bun -i - <<'JS'
+        import path from 'node:path';
+        import fs from 'node:fs';
+        import nunjucks from 'nunjucks@^3';
+        import * as toml from 'smol-toml@^1';
         const { src, dst } = process.env;
         const context = { ...process.env, HOME: process.env.HOME?.replaceAll('\\', '/') };
         const env = nunjucks.configure(src, { autoescape: false, throwOnUndefined: true });

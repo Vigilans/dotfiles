@@ -10,7 +10,7 @@ Global agent instructions live in [Vigilans/agents](https://github.com/Vigilans/
 
 ### Skills
 
-First-party skills under `skills/` are stowed into `~/.agents/skills/`. Third-party vendor skills are not committed: they are pinned in `~/.agents/.skill-lock.json` and restored at `install` time (and updated on `upgrade`) via `npx skills`.
+First-party skills under `skills/` are stowed into `~/.agents/skills/`. Third-party vendor skills are not committed: they are pinned in `~/.agents/.skill-lock.json` and restored at `install` time (and updated on `upgrade`) via `bun x --bun skills`.
 
 ### MCP
 
@@ -138,7 +138,7 @@ Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code an
 
 | Phase | Action |
 |---|---|
-| `prepare` | Checks out the `agents` submodule, ensures `node`, `jq`, and `ripgrep`, and installs/updates Codex CLI (when `AGENTS_CODEX=true`). |
+| `prepare` | Checks out the `agents` submodule, ensures `bun`, `jq`, and `ripgrep`, and installs/updates Codex CLI (when `AGENTS_CODEX=true`). |
 | `package` | Exports the Codex model catalog prototype into `build/` and renders all [templates/](templates/). |
 | `install` | Links `~/.claude/skills` to `~/.agents/skills`, stows the package, restores vendor skills, and runs enabled products' CLI install and runtime sync. |
 | `upgrade` | Re-runs `prepare`, `package`, and `stow`, updates vendor skills, and updates enabled products' CLIs and runtime state. |
