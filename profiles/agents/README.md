@@ -138,7 +138,7 @@ Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code an
 
 | Phase | Action |
 |---|---|
-| `prepare` | Checks out the `agents` submodule, ensures `bun`, `jq`, and `ripgrep`, and installs/updates Codex CLI (when `AGENTS_CODEX=true`). |
+| `prepare` | Checks out the `agents` submodule, ensures `bun`, `uv`, `jq`, and `ripgrep`, and installs/updates Codex CLI (when `AGENTS_CODEX=true`). |
 | `package` | Exports the Codex model catalog prototype into `build/` and renders all [templates/](templates/). |
 | `install` | Links `~/.claude/skills` to `~/.agents/skills`, stows the package, restores vendor skills, and runs enabled products' CLI install and runtime sync. |
 | `upgrade` | Re-runs `prepare`, `package`, and `stow`, updates vendor skills, and updates enabled products' CLIs and runtime state. |

@@ -659,6 +659,42 @@ dotfiles_submodule_checkout() {
     git -C "$DOTFILES_ROOT" submodule update --init --recursive -- "$sub"
 }
 
+dotfiles_ensure_uv() {
+    command -v uv &>/dev/null && return 0
+
+    local dir
+    for dir in "${UV_INSTALL_DIR:-$HOME/.local/bin}" "${XDG_DATA_HOME:-$HOME/.local/share}/zinit/polaris/bin"; do
+        if [ -x "$dir/uv" ] || [ -x "$dir/uv.exe" ]; then
+            export PATH="$dir:$PATH"
+            return 0
+        fi
+    done
+
+    case "$(dotfiles_current_os)" in
+        linux|macos)
+            (
+                set -o pipefail
+                curl -fsSL https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 sh
+            ) || return 1
+            export PATH="${UV_INSTALL_DIR:-$HOME/.local/bin}:$PATH"
+            ;;
+        windows)
+            if command -v winget &>/dev/null; then
+                _dotfiles_winget_install astral-sh.uv || return 1
+            else
+                powershell.exe -NoProfile -Command '$env:UV_NO_MODIFY_PATH="1"; irm https://astral.sh/uv/install.ps1 | iex' || return 1
+                export PATH="${UV_INSTALL_DIR:-$HOME/.local/bin}:$PATH"
+            fi
+            ;;
+        *)
+            echo "ERROR: unsupported OS for uv installation" >&2
+            return 1
+            ;;
+    esac
+
+    command -v uv &>/dev/null
+}
+
 dotfiles_ensure_node() {
     command -v npm &>/dev/null && command -v npx &>/dev/null \
         && node -e 'process.exit(parseInt(process.versions.node) >= 18 ? 0 : 1)' 2>/dev/null \

@@ -24,6 +24,7 @@ before=()                   # order current profile before these during install
 prepare() {
     dotfiles_submodule_checkout "$PROFILE_ROOT/dotfiles/.local/share/agents"
     dotfiles_ensure_bun || return 1
+    dotfiles_ensure_uv || return 1
 
     if ! command -v jq &>/dev/null \
         || ! command -v rg &>/dev/null; then
