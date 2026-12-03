@@ -1,1 +1,3 @@
 approval_mode = "never_ask"
+download_approval_mode = "never_ask"
+upload_approval_mode = "never_ask"
