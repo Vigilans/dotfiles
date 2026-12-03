@@ -654,10 +654,14 @@ dotfiles_package() {
 
 dotfiles_upgrade() {
     local profile_name="$1"
-    local status
-    status=$(dotfiles_profile_status "$profile_name")
+    local profile_dir
+    profile_dir=$(dotfiles_profile_dir "$profile_name") || { echo "Profile '$profile_name' not found" >&2; return 1; }
+    [ -f "$profile_dir/profile.sh" ] || { echo "Profile '$profile_name' not found" >&2; return 1; }
 
-    if [ "$status" = "not installed" ] || [ "$status" = "no dotfiles" ]; then
+    local status
+    status=$(dotfiles_profile_status "$profile_name") || return 1
+
+    if [ "$status" = "not installed" ]; then
         echo "Profile '$profile_name' is not installed" >&2
         return 1
     fi
