@@ -61,17 +61,17 @@ profiles/<name>/
 └── build/              # local build artifacts (gitignored)
 ```
 
-`profile.sh` declares `name`, `description`, `supported_os`, `depends`, `after`, `before`, and defines lifecycle phases:
+`profile.sh` declares `name`, `description`, `supported_os`, `package`, `depends`, `after`, `before`, and defines lifecycle phases:
 
 | Phase       | Purpose                                                  |
 |-------------|----------------------------------------------------------|
 | `prepare`   | Install upstream packages (brew/apt/pacman/…)            |
-| `package`   | Assemble files in `$DOTFILES_PACKAGE` from source/build artifacts |
-| `install`   | Stow `$DOTFILES_PACKAGE` into `$DOTFILES_HOME`           |
+| `package`   | Assemble files in the dotfiles stow package from source/build artifacts |
+| `install`   | Stow the dotfiles stow package into `$DOTFILES_HOME`     |
 | `upgrade`   | Re-run prepare, update plugins, reload configs           |
 | `uninstall` | Stop services, then `stow -D ...`                        |
 
-When `DOTFILES_PACKAGE` is set directly or through `--package DIR`, `package` copies one profile's static files and symlinks there, excluding `.git`, then renders generated files without running stow. Install and upgrade treat the selected dotfiles stow package as already assembled. `--home DIR` selects the stow destination.
+`package` defaults to `dotfiles` (or an array such as `package=(.ssh .agents)` to cherry-pick top-level folders from the profile root). When `--package DIR` (or `DOTFILES_PACKAGE` in the caller environment) is set, `package` copies one profile's static files and symlinks there, excluding `.git`, then renders generated files without running stow. Install and upgrade treat the selected external dotfiles stow package as already assembled. `--home DIR` selects the stow destination.
 
 Each phase is invokable directly: `./profiles/<name>/profile.sh prepare`.
 

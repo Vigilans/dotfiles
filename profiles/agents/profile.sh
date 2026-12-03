@@ -4,7 +4,6 @@ export PROFILE_ROOT="$( cd "$( dirname -- "${BASH_SOURCE:-$0}" )" >/dev/null 2>&
 if [ -z "$DOTFILES_ROOT" ]; then
     export DOTFILES_ROOT=$(realpath "$PROFILE_ROOT/../..")
 fi
-export DOTFILES_PACKAGE="${DOTFILES_PACKAGE:-$PROFILE_ROOT/dotfiles}"
 export DOTFILES_HOME="${DOTFILES_HOME:-$HOME}"
 source "$DOTFILES_ROOT/scripts/dotfiles-rc.sh"
 
@@ -12,6 +11,7 @@ source "$DOTFILES_ROOT/scripts/dotfiles-rc.sh"
 name=agents
 description="Coding agent configs (rules, skills) for Claude Code, Codex, opencode, and other AGENTS.md-aware tools"
 supported_os=(linux macos windows)
+package=dotfiles
 depends=(shell)             # required profiles, auto-pulled into profiles to install if missing
 after=()                    # order current profile after these during install
 before=()                   # order current profile before these during install
@@ -54,10 +54,10 @@ prepare() {
     fi
 }
 
-# Assemble files in dotfiles/ before stowing (clone plugins, build artifacts, etc.)
+# Assemble files in the dotfiles stow package before stowing (clone plugins, build artifacts, etc.)
 package() {
     _codex_export_models || return 1
-    render_templates_nunjucks "$PROFILE_ROOT/templates" "$DOTFILES_PACKAGE"
+    render_templates_nunjucks "$PROFILE_ROOT/templates" "$package"
 }
 
 # Stow dotfiles into $DOTFILES_HOME and run post-install setup
@@ -71,7 +71,7 @@ install() {
     if _agent_enabled AGENTS_ATIF false; then
         mkdir -p "$DOTFILES_HOME/.config/atif-sql"
     fi
-    stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
+    stow -v -d "$package" -t "$DOTFILES_HOME" .
     _install_vendor_skills
     if _agent_enabled AGENTS_CLAUDE_CODE true; then
         _claude_install install &&
@@ -98,7 +98,7 @@ upgrade() {
     if _agent_enabled AGENTS_ATIF false; then
         mkdir -p "$DOTFILES_HOME/.config/atif-sql"
     fi
-    stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" . || return 1
+    stow -v -d "$package" -t "$DOTFILES_HOME" . || return 1
     _install_vendor_skills
     bun x --bun skills update -g -y
     if _agent_enabled AGENTS_CLAUDE_CODE true; then
@@ -121,7 +121,7 @@ upgrade() {
 
 # Unstow dotfiles from $DOTFILES_HOME and clean up
 uninstall() {
-    stow -v -D -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
+    stow -v -D -d "$package" -t "$DOTFILES_HOME" .
 }
 
 # ---------------------------------------------------------------------------

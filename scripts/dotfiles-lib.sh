@@ -46,119 +46,143 @@ dotfiles_load_profile() {
     )
 }
 
-dotfiles_profile_status() {
-    local profile_name="$1"
-    local profile_dir
-    profile_dir=$(dotfiles_profile_dir "$profile_name") || { echo "no dotfiles"; return; }
-    local package_dir=$(realpath -m "${DOTFILES_PACKAGE:-$profile_dir/dotfiles}")
-    local home_dir=$(realpath -m "${DOTFILES_HOME:-$HOME}")
-    [ -d "$package_dir" ] || { echo "no dotfiles"; return; }
+# Build a Stow --ignore regex keeping only the given top-level entries.
+_dotfiles_pkg_ignore() {
+    local _esc=() _e
+    for _e in "$@"; do
+        _e="${_e#./}"; _e="${_e%/}"
+        [ -n "$_e" ] && _esc+=("$(printf '%s' "$_e" | sed -E 's/[][(){}.^$*+?|\\]/\\&/g')")
+    done
+    local IFS='|'
+    printf '^(?!(%s)(/|$)).*' "${_esc[*]}"
+}
 
-    local _found=0 _missing=0
-    _dotfiles_check_tree "$package_dir" "$home_dir" "$package_dir"
-
-    if [ "$_found" -eq 0 ] && [ "$_missing" -eq 0 ]; then
-        echo "empty"
-    elif [ "$_missing" -eq 0 ] && [ "$_found" -gt 0 ]; then
-        echo "installed"
-    elif [ "$_found" -eq 0 ]; then
-        echo "not installed"
+# Source $1/profile.sh into the current subshell and resolve (_pkg_root, _pkg_starts[]).
+# Pass $2 as an explicit external root override (or empty for canonical source).
+_dotfiles_pkg_layout() {
+    local _pdir="$1" _ov="${2:-}"
+    [ -f "$_pdir/profile.sh" ] || return 1
+    set +u; unset package
+    source "$_pdir/profile.sh" >/dev/null 2>&1 || return 1
+    if [[ $(declare -p package 2>/dev/null) == "declare -a"* ]]; then
+        _pkg_root=$(realpath -m "${_ov:-$_pdir}")
+        _pkg_starts=()
+        local _e
+        for _e in "${package[@]}"; do
+            _e="${_e#./}"; _e="${_e%/}"
+            [ -n "$_e" ] && _pkg_starts+=("$_e")
+        done
     else
-        echo "partial"
+        local _sub="${package-dotfiles}"
+        if [ -n "$_ov" ]; then _pkg_root=$(realpath -m "$_ov")
+        elif [ -n "$_sub" ]; then _pkg_root=$(realpath -m "$_pdir/$_sub")
+        else _pkg_root=""
+        fi
+        _pkg_starts=(.)
     fi
 }
 
-_dotfiles_check_tree() {
-    local src_dir="$1" target_dir="$2" root="$3"
-    local entry
+_dotfiles_walk_node() {
+    local entry="$1" target="$2" rel_path="$3"
+    if [ -L "$target" ]; then
+        local expected=$(realpath -m "$entry" 2>/dev/null || true)
+        local resolved=$(realpath -m "$target" 2>/dev/null || true)
+        if [ -n "$expected" ] && [ "$resolved" = "$expected" ]; then
+            _found=$((_found + 1))
+            [ "${_detail:-0}" -eq 1 ] && _lines+=("  ✓ $rel_path")
+        else
+            _missing=$((_missing + 1))
+            [ "${_detail:-0}" -eq 1 ] && _lines+=("  ✗ $rel_path  (symlink → ${resolved:-$(readlink "$target")})")
+        fi
+    elif [ -d "$entry" ] && [ ! -L "$entry" ] && [ -d "$target" ]; then
+        _dotfiles_walk_dir "$entry" "$target" "${rel_path}/"
+    else
+        _missing=$((_missing + 1))
+        [ "${_detail:-0}" -eq 1 ] || return 0
+        if [ -d "$entry" ] && [ ! -L "$entry" ]; then _lines+=("  ✗ $rel_path/  (missing)")
+        elif [ -e "$target" ]; then _lines+=("  ✗ $rel_path  (real file, not a symlink)")
+        else _lines+=("  ✗ $rel_path  (missing)")
+        fi
+    fi
+}
+
+_dotfiles_walk_dir() {
+    local src_dir="$1" target_dir="$2" prefix="$3" entry base
     local _old_nullglob=$(shopt -p nullglob 2>/dev/null)
     shopt -s nullglob
     for entry in "$src_dir"/.* "$src_dir"/*; do
-        local base=$(basename "$entry")
+        base="${entry##*/}"
         [[ "$base" == "." || "$base" == ".." ]] && continue
-        local target="$target_dir/$base"
-
-        if [ -L "$target" ]; then
-            local resolved=$(realpath "$target" 2>/dev/null)
-            if [[ "$resolved" == "$root" || "$resolved" == "$root/"* ]]; then
-                _found=$((_found + 1))
-            else
-                _missing=$((_missing + 1))
-            fi
-        elif [ -d "$entry" ] && [ -d "$target" ]; then
-            _dotfiles_check_tree "$entry" "$target" "$root"
-        else
-            _missing=$((_missing + 1))
-        fi
+        _dotfiles_walk_node "$entry" "$target_dir/$base" "${prefix}${base}"
     done
     $_old_nullglob
+}
+
+_dotfiles_eval_status() {
+    local _pkg_root="" _pkg_starts=() _found=0 _missing=0 _any=0 _s
+    _dotfiles_pkg_layout "$1" "$2" || return 1
+    if [ "${_pkg_starts[*]}" = "." ]; then
+        [ -n "$_pkg_root" ] && [ -d "$_pkg_root" ] && { _any=1; _dotfiles_walk_dir "$_pkg_root" "$3" ""; }
+    else
+        for _s in "${_pkg_starts[@]}"; do
+            { [ -e "$_pkg_root/$_s" ] || [ -L "$_pkg_root/$_s" ]; } && _any=1
+        done
+        if [ "$_any" -eq 1 ]; then
+            for _s in "${_pkg_starts[@]}"; do
+                if [ -e "$_pkg_root/$_s" ] || [ -L "$_pkg_root/$_s" ]; then
+                    _dotfiles_walk_node "$_pkg_root/$_s" "$3/$_s" "$_s"
+                else
+                    _missing=$((_missing + 1))
+                    [ "${_detail:-0}" -eq 1 ] && _lines+=("  ✗ $_s  (missing)")
+                fi
+            done
+        fi
+    fi
+
+    if [ "$_any" -eq 0 ]; then _status="no dotfiles"
+    elif [ "$_found" -eq 0 ] && [ "$_missing" -eq 0 ]; then _status="empty"
+    elif [ "$_missing" -eq 0 ]; then _status="installed"
+    elif [ "$_found" -eq 0 ]; then _status="not installed"
+    else _status="partial"
+    fi
+}
+
+dotfiles_profile_status() {
+    local profile_dir _ov="" _home
+    profile_dir=$(dotfiles_profile_dir "$1") || { echo "no dotfiles"; return; }
+    [ -n "${DOTFILES_PACKAGE:-}" ] && _ov=$(realpath -m "$DOTFILES_PACKAGE")
+    _home=$(realpath -m "${DOTFILES_HOME:-$HOME}")
+    (
+        _dotfiles_eval_status "$profile_dir" "$_ov" "$_home" || exit 1
+        echo "$_status"
+    ) || { echo "error"; return 1; }
 }
 
 dotfiles_status_detail() {
-    local profile_name="$1"
-    local profile_dir
+    local profile_name="$1" profile_dir _ov="" _home
     profile_dir=$(dotfiles_profile_dir "$profile_name") || { echo "Profile '$profile_name' not found" >&2; return 1; }
-
     [ -f "$profile_dir/profile.sh" ] || { echo "Profile '$profile_name' not found" >&2; return 1; }
+    [ -n "${DOTFILES_PACKAGE:-}" ] && _ov=$(realpath -m "$DOTFILES_PACKAGE")
+    _home=$(realpath -m "${DOTFILES_HOME:-$HOME}")
 
-    local package_dir=$(realpath -m "${DOTFILES_PACKAGE:-$profile_dir/dotfiles}")
-    local home_dir=$(realpath -m "${DOTFILES_HOME:-$HOME}")
-
-    local metadata
-    metadata=$(dotfiles_load_profile "$profile_name") || true
-    local status
-    status=$(dotfiles_profile_status "$profile_name")
-
-    local p_name p_desc p_os p_deps
-    if [ -n "$metadata" ]; then
-        IFS=$'\x1f' read -r p_name p_desc p_os p_deps _ _ <<< "$metadata"
-    else
-        p_name="$profile_name"; p_desc="(no metadata)"; p_os=""; p_deps=""
-    fi
-
-    echo "Profile: $p_name ($status)"
-    [ -n "$p_desc" ] && echo "  Description: $p_desc"
-    [ -n "$p_os" ] && echo "  OS: $p_os"
-    [ -n "$p_deps" ] && echo "  Depends: $p_deps"
-    echo ""
-
-    if [ ! -d "$package_dir" ]; then
-        echo "  No dotfiles package directory"
-        return
-    fi
-
-    _dotfiles_status_tree "$package_dir" "$home_dir" "$package_dir" ""
-}
-
-_dotfiles_status_tree() {
-    local src_dir="$1" target_dir="$2" root="$3" prefix="$4"
-    local entry
-    local _old_nullglob=$(shopt -p nullglob 2>/dev/null)
-    shopt -s nullglob
-    for entry in "$src_dir"/.* "$src_dir"/*; do
-        local base=$(basename "$entry")
-        [[ "$base" == "." || "$base" == ".." ]] && continue
-        local target="$target_dir/$base"
-        local rel_path="${prefix}${base}"
-
-        if [ -L "$target" ]; then
-            local resolved=$(realpath "$target" 2>/dev/null)
-            if [[ "$resolved" == "$root" || "$resolved" == "$root/"* ]]; then
-                echo "  ✓ $rel_path"
-            else
-                echo "  ✗ $rel_path  (symlink → $resolved)"
-            fi
-        elif [ -d "$entry" ] && [ -d "$target" ]; then
-            _dotfiles_status_tree "$entry" "$target" "$root" "${rel_path}/"
-        elif [ -d "$entry" ]; then
-            echo "  ✗ $rel_path/  (missing)"
-        elif [ -e "$target" ]; then
-            echo "  ✗ $rel_path  (real file, not a symlink)"
-        else
-            echo "  ✗ $rel_path  (missing)"
+    (
+        name="" description="" supported_os=() depends=()
+        local _detail=1 _lines=() _status=""
+        _dotfiles_eval_status "$profile_dir" "$_ov" "$_home" || { echo "Failed to load profile '$profile_name'" >&2; exit 1; }
+        local p_name="${name:-$profile_name}"
+        local p_desc="${description%%$'\n'*}"
+        local p_os=$(printf '%s\n' "${supported_os[@]}" | sort | paste -sd ' ' -)
+        echo "Profile: $p_name ($_status)"
+        [ -n "$p_desc" ] && echo "  Description: $p_desc"
+        [ -n "$p_os" ] && echo "  OS: $p_os"
+        [ ${#depends[@]} -gt 0 ] && echo "  Depends: ${depends[*]}"
+        echo ""
+        if [ "$_status" = "no dotfiles" ]; then
+            echo "  No dotfiles package directory"
+        elif [ ${#_lines[@]} -gt 0 ]; then
+            printf '%s\n' "${_lines[@]}"
         fi
-    done
-    $_old_nullglob
+    )
 }
 
 dotfiles_current_os() {
@@ -304,7 +328,7 @@ dotfiles_delete_profile() {
     profile_dir=$(dotfiles_profile_dir "$profile_name") || { echo "Profile '$profile_name' does not exist" >&2; return 1; }
 
     local status
-    status=$(dotfiles_profile_status "$profile_name")
+    status=$(dotfiles_profile_status "$profile_name") || return 1
     if [ "$status" = "installed" ] || [ "$status" = "partial" ]; then
         echo "Profile '$profile_name' is currently installed. Run 'dotfiles uninstall $profile_name' first." >&2
         return 1
@@ -322,24 +346,44 @@ dotfiles_import() {
     _dotfiles_ensure_symlinks || return 1
     _dotfiles_ensure_stow || return 1
 
-    local path
+    local home_norm expanded abs rel path _expanded=() _rels=()
+    home_norm=$(realpath -sm "$HOME")
     for path in "$@"; do
-        local expanded
         expanded=$(dotfiles_posix_path "${path/#\~/$HOME}")
-        local abs=$(realpath "$expanded" 2>/dev/null) || { echo "Not found: $path" >&2; continue; }
-        local rel="${abs#$HOME/}"
-
-        mkdir -p "$profile_dir/dotfiles/$(dirname "$rel")"
-
-        if [ -d "$expanded" ] && [ ! -L "$expanded" ]; then
-            [ -e "$profile_dir/dotfiles/$rel" ] && { echo "Already exists in profile: $rel" >&2; continue; }
-            mv "$expanded" "$profile_dir/dotfiles/$rel"
-        else
-            touch "$profile_dir/dotfiles/$rel"
-        fi
+        [ -L "$expanded" ] && { echo "Cannot import symlink: $path" >&2; return 1; }
+        [ -e "$expanded" ] || { echo "Not found: $path" >&2; return 1; }
+        abs=$(realpath -sm "$expanded")
+        [[ "$abs" == "$home_norm/"* ]] || { echo "Path '$path' is outside \$HOME" >&2; return 1; }
+        _expanded+=("$expanded")
+        _rels+=("${abs#$home_norm/}")
     done
 
-    stow --adopt -v -d "$profile_dir" -t "$HOME" dotfiles
+    (
+        local _pkg_root="" _pkg_starts=() _touched=() i _top _s _ok
+        _dotfiles_pkg_layout "$profile_dir" "" || exit 1
+        [ -n "$_pkg_root" ] || { echo "No dotfiles package configured for '$profile_name'" >&2; exit 1; }
+        if [ "${_pkg_starts[*]}" != "." ]; then
+            for rel in "${_rels[@]}"; do
+                _top="${rel%%/*}"; _ok=0
+                for _s in "${_pkg_starts[@]}"; do [ "$_top" = "$_s" ] && _ok=1; done
+                [ "$_ok" -eq 1 ] || { echo "Path '$rel' is outside package=(${_pkg_starts[*]})" >&2; exit 1; }
+                case " ${_touched[*]} " in *" $_top "*) ;; *) _touched+=("$_top") ;; esac
+            done
+        fi
+        for i in "${!_expanded[@]}"; do
+            expanded="${_expanded[$i]}"; rel="${_rels[$i]}"
+            mkdir -p "$_pkg_root/$(dirname "$rel")"
+            if [ -d "$expanded" ]; then
+                [ -e "$_pkg_root/$rel" ] && { echo "Already exists in profile: $rel" >&2; continue; }
+                mv "$expanded" "$_pkg_root/$rel"
+            else
+                touch "$_pkg_root/$rel"
+            fi
+        done
+        local _args=(--adopt -v -d "$_pkg_root" -t "$HOME")
+        [ "${_pkg_starts[*]}" = "." ] || _args+=(--ignore="$(_dotfiles_pkg_ignore "${_touched[@]}")")
+        stow "${_args[@]}" .
+    )
 }
 
 dotfiles_run_profile() {
@@ -350,13 +394,27 @@ dotfiles_run_profile() {
 
     [ -f "$profile_dir/profile.sh" ] || { echo "Profile '$profile_name' not found" >&2; return 1; }
 
-    local package_dir=$(realpath -m "${DOTFILES_PACKAGE:-$profile_dir/dotfiles}")
+    local package_override=""
+    [ -n "${DOTFILES_PACKAGE:-}" ] && package_override=$(realpath -m "$DOTFILES_PACKAGE")
     local home_dir=$(realpath -m "${DOTFILES_HOME:-$HOME}")
 
     profile_dir="$profile_dir" profile_name="$profile_name" \
-        package_dir="$package_dir" home_dir="$home_dir" \
-        bash -c 'set -e; source "$profile_dir/profile.sh"
-        export DOTFILES_PACKAGE="$package_dir" DOTFILES_HOME="$home_dir"
+        package_override="$package_override" home_dir="$home_dir" \
+        bash -c 'set -e; unset package; source "$profile_dir/profile.sh"
+        export DOTFILES_HOME="$home_dir"
+        unset DOTFILES_PACKAGE
+        _dotfiles_base_pwd="$profile_dir"
+        if [[ $(declare -p package 2>/dev/null) == "declare -a"* ]]; then
+            [ -z "$package_override" ] || { _dotfiles_base_pwd="$package_override"; cd "$package_override"; }
+        else
+            package="${package-dotfiles}"
+            if [ -n "$package_override" ]; then
+                package="$package_override"
+            elif [ -n "$package" ]; then
+                package="$(realpath -m "$profile_dir/$package")"
+            fi
+            [ -z "$package" ] || export DOTFILES_PACKAGE="$package"
+        fi
         '"$script"
 }
 
@@ -443,11 +501,12 @@ _dotfiles_build_stow() {
 }
 
 _dotfiles_stow_conflicts() {
-    local package_dir="$1" home_dir="$2"
-    stow -n -v -d "$package_dir" -t "$home_dir" . 2>&1 \
+    local package_dir="$1" home_dir="$2"; shift 2
+    { stow -n -v -d "$package_dir" -t "$home_dir" "$@" . 2>&1 || true; } \
         | grep 'existing target' \
         | sed -E 's/.*existing target ([^:]*: )?//' \
-        | sed 's/ since .*//'
+        | sed 's/ since .*//' \
+        || true
 }
 
 _dotfiles_resolve_merge() {
@@ -466,10 +525,18 @@ _dotfiles_resolve_merge() {
 }
 
 _dotfiles_resolve_conflicts() {
-    local profile_name="$1"
+    local profile_name="$1" package_root extra=()
+    if [[ $(declare -p package 2>/dev/null) == "declare -a"* ]]; then
+        [ ${#package[@]} -gt 0 ] || return 0
+        package_root="${_dotfiles_base_pwd:-$PWD}"
+        extra=(--ignore="$(_dotfiles_pkg_ignore "${package[@]}")")
+    else
+        [ -n "${package:-}" ] && [ -d "$package" ] || return 0
+        package_root="$package"
+    fi
 
     local conflicts
-    conflicts=$(_dotfiles_stow_conflicts "$DOTFILES_PACKAGE" "$DOTFILES_HOME" || true)
+    conflicts=$(_dotfiles_stow_conflicts "$package_root" "$DOTFILES_HOME" "${extra[@]}" || true)
     [ -z "$conflicts" ] && return 0
 
     local backup_dir="$DOTFILES_ROOT/.backups/${profile_name}-$(date +%Y%m%d-%H%M%S)"
@@ -479,7 +546,7 @@ _dotfiles_resolve_conflicts() {
     while IFS= read -r rel_path; do
         [ -z "$rel_path" ] && continue
         local home_file="$DOTFILES_HOME/$rel_path"
-        local dotfiles_file="$DOTFILES_PACKAGE/$rel_path"
+        local dotfiles_file="$package_root/$rel_path"
 
         echo ""
         echo "CONFLICT: $DOTFILES_HOME/$rel_path"
@@ -542,9 +609,11 @@ dotfiles_install() {
     dotfiles_run_profile "$profile_name" '
         echo "[$profile_name] prepare"
         prepare || exit
+        cd "$_dotfiles_base_pwd"
 
         echo "[$profile_name] package"
         package || exit
+        cd "$_dotfiles_base_pwd"
 
         _dotfiles_resolve_conflicts "$profile_name" || exit
 
@@ -561,9 +630,22 @@ dotfiles_package() {
     [ -f "$profile_dir/profile.sh" ] || { echo "Profile '$profile_name' not found" >&2; return 1; }
 
     # Copy the canonical dotfiles stow package into the explicit destination, excluding Git metadata.
-    if [ -n "${DOTFILES_PACKAGE:-}" ] && [ "$(realpath -m "$DOTFILES_PACKAGE")" != "$(realpath -m "$profile_dir/dotfiles")" ]; then
+    if [ -n "${DOTFILES_PACKAGE:-}" ]; then
+        local dst_dir=$(realpath -m "$DOTFILES_PACKAGE")
         mkdir -p "$DOTFILES_PACKAGE"
-        (cd "$profile_dir/dotfiles" && find . -name .git -prune -o \( -type f -o -type l \) -exec cp -Pp --parents -t "$DOTFILES_PACKAGE" {} +) || return 1
+        (
+            local _pkg_root="" _pkg_starts=() _existing=() _s
+            _dotfiles_pkg_layout "$profile_dir" "" || exit 1
+            [ -n "$_pkg_root" ] && [ -d "$_pkg_root" ] && [ "$dst_dir" != "$_pkg_root" ] || exit 0
+            for _s in "${_pkg_starts[@]}"; do
+                if [ -e "$_pkg_root/$_s" ] || [ -L "$_pkg_root/$_s" ]; then
+                    _existing+=("$_s")
+                    [ "$_s" != "." ] && [ -d "$_pkg_root/$_s" ] && [ ! -L "$_pkg_root/$_s" ] && mkdir -p "$dst_dir/$_s"
+                fi
+            done
+            [ ${#_existing[@]} -gt 0 ] || exit 0
+            cd "$_pkg_root" && find "${_existing[@]}" -name .git -prune -o \( -type f -o -type l \) -exec cp -Pp --parents -t "$dst_dir" {} +
+        ) || return 1
     fi
 
     echo "[$profile_name] package"

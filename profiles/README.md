@@ -18,6 +18,7 @@ profiles/{name}/
 name=myapp
 description="What this profile installs"
 supported_os=(macos)    # auto-filled by `dotfiles create`
+package=dotfiles        # or package=(.dir1 .dir2) to cherry-pick an explicit set of folders as the dotfiles package
 depends=()              # required profiles, auto-pulled into profiles to install if missing
 after=()                # order current profile after these during install
 before=()               # order current profile before these during install
@@ -33,8 +34,8 @@ before=()               # order current profile before these during install
 
 ```bash
 prepare()   { ... }   # Install upstream packages (brew, apt, pacman)
-package()   { ... }   # Assemble generated files in $DOTFILES_PACKAGE before stowing
-install()   { ... }   # Stow $DOTFILES_PACKAGE into $DOTFILES_HOME + post-install setup
+package()   { ... }   # Assemble generated files in the dotfiles stow package before stowing
+install()   { ... }   # Stow the dotfiles stow package into $DOTFILES_HOME + post-install setup
 upgrade()   { ... }   # Re-prepare + update plugins + reload configs
 uninstall() { ... }   # Stop services + `stow -v -D ...`
 ```
@@ -42,21 +43,20 @@ uninstall() { ... }   # Stop services + `stow -v -D ...`
 | Phase | Purpose | Idempotent? |
 |---|---|---|
 | `prepare` | Install system dependencies | Yes (package managers handle this) |
-| `package` | Populate `dotfiles/` from `build/` artifacts, clone plugins | Yes (skip if exists) |
+| `package` | Populate the dotfiles stow package from `build/` artifacts, clone plugins, render templates | Yes (skip if exists) |
 | `install` | CLI resolves stow conflicts (d/b/k/m prompt), then profile's `stow` + start services | Re-run safe |
 | `upgrade` | Re-prepare + update plugins + reload configs | Yes |
 | `uninstall` | Stop services + `stow -D` | Yes |
 
-Every profile defines two overridable paths after `PROFILE_ROOT`:
+Every profile defines an overridable destination path after `PROFILE_ROOT`:
 
 ```bash
-export DOTFILES_PACKAGE="${DOTFILES_PACKAGE:-$PROFILE_ROOT/dotfiles}"
 export DOTFILES_HOME="${DOTFILES_HOME:-$HOME}"
 ```
 
-`DOTFILES_PACKAGE` is the assembled stow package; `$PROFILE_ROOT/dotfiles` remains its canonical source. `DOTFILES_HOME` is the stow destination. CLI flags override environment values, which override these defaults.
+`package` selects the dotfiles stow package layout relative to `$PROFILE_ROOT`: a scalar directory (such as `package=dotfiles`) stows that directory's contents into `$DOTFILES_HOME`, while an array (such as `package=(.ssh .agents)`) cherry-picks those top-level directories from `$PROFILE_ROOT` into `$DOTFILES_HOME/<dir>`. `DOTFILES_HOME` is the stow destination.
 
-An explicit package path is limited to one profile:
+An explicit external package path is limited to one profile:
 
 ```bash
 dotfiles package --package /path/to/package --home /path/to/home profile
@@ -64,7 +64,7 @@ dotfiles install --package /path/to/package --home /path/to/home profile
 dotfiles upgrade --package /path/to/package --home /path/to/home profile
 ```
 
-When `DOTFILES_PACKAGE` is selected through the environment or `--package`, the `package` command copies canonical files and symlinks there, excluding `.git`, before running the profile's `package()` phase. Install and upgrade use the selected dotfiles stow package as-is; install does not add profile dependencies.
+When `--package` (or `DOTFILES_PACKAGE` in the caller environment) is selected, the `package` command copies the profile's canonical `package` source files and symlinks there, excluding `.git`, before running `package()` with the destination overriding `package` (for scalar profiles) or the working directory (for array profiles). Install and upgrade skip this static file copy and run against the selected external dotfiles stow package; install does not add profile dependencies.
 
 ## Coordination between profiles
 
@@ -110,14 +110,16 @@ Engines are loaded ephemerally — no committed `package.json`, `node_modules`, 
 Standard invocations:
 
 ```bash
-stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
-stow -v -D -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
-stow --adopt -v -d "$PROFILE_ROOT" -t "$HOME" dotfiles  # import
+stow -v -d "$package" -t "$DOTFILES_HOME" .
+stow -v -D -d "$package" -t "$DOTFILES_HOME" .
+# Array package=(.dir1 .dir2):
+local IFS='|'; stow -v -d . -t "$DOTFILES_HOME" --ignore="^(?!(${package[*]//./\\.})(/|$)).*" .
+local IFS='|'; stow -v -D -d . -t "$DOTFILES_HOME" --ignore="^(?!(${package[*]//./\\.})(/|$)).*" .
 ```
 
 Edits to files inside an already-stowed directory show up in `$HOME` automatically (stow folds at the directory level). Adding a new top-level path requires re-stow.
 
-`dotfiles install` resolves conflicts between `$DOTFILES_PACKAGE` and `$DOTFILES_HOME` before the profile's `install()` runs:
+`dotfiles install` resolves conflicts between the selected dotfiles stow package and `$DOTFILES_HOME` before the profile's `install()` runs:
 
 - `[d]iff` — preview differences with `git diff --no-index` (repeatable)
 - `[b]ackup` — move HOME file to `$DOTFILES_ROOT/.backups/<profile>-<timestamp>/`

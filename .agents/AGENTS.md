@@ -58,14 +58,14 @@ dotfiles completion <bash|zsh>          # Output completion script
 
 Each profile declares metadata and defines lifecycle functions:
 
-- `name`, `description`, `supported_os=(...)`, `depends=(...)`, `after=(...)`, `before=(...)`
+- `name`, `description`, `supported_os=(...)`, `package=...` (scalar folder such as `dotfiles`, or array such as `(.ssh .agents)`), `depends=(...)`, `after=(...)`, `before=(...)`
 - `prepare()` — install upstream packages (brew, apt, pacman, winget, github-release)
-- `package()` — assemble files in `dotfiles/`: download into `build/`, clone plugins, or render templates via `render_templates_<engine>` helpers
-- `install()` — `stow -v -d "$PROFILE_ROOT" -t "$HOME" dotfiles`, then start services
+- `package()` — assemble files in the dotfiles stow package: download into `build/`, clone plugins, or render templates via `render_templates_<engine>` helpers
+- `install()` — stow the dotfiles stow package into `$DOTFILES_HOME`, then start services
 - `upgrade()` — rebuild and redeploy dotfiles, update runtime components
-- `uninstall()` — stop services, then `stow -v -D -d "$PROFILE_ROOT" -t "$HOME" dotfiles`
+- `uninstall()` — stop services, then `stow -v -D` from `$DOTFILES_HOME`
 
-The trailing `if [ "$0" = "$BASH_SOURCE" ]; then "$@"; fi` makes phases invokable directly: `./profile.sh prepare`.
+The trailing `if [ "$0" = "$BASH_SOURCE" ]; then set -e; "$@"; fi` makes phases invokable directly: `./profile.sh prepare`.
 
 Reference: [profiles/tmux/profile.sh](profiles/tmux/profile.sh).
 
@@ -81,17 +81,19 @@ Each profile may drop a `.env` at `profiles/<name>/.env`; the framework re-reads
 
 Runtime exports (set by the framework, not `.env`):
 - `DOTFILES_ROOT` — absolute path to repo root
+- `DOTFILES_HOME` — stow destination (defaults to `$HOME`)
 - `DOTFILES_RC_LOADED` — single-load guard
 - `PROFILE_ROOT` — set inside each `profile.sh`
 
 ## Stow conventions
 
-Standard invocation uses `dotfiles` as the package name, `$PROFILE_ROOT` as the stow directory:
+Inside `profile.sh`, working directory starts at `$PROFILE_ROOT` and `package` declares the source layout:
 
 ```bash
-stow -v -d "$PROFILE_ROOT" -t "$HOME" dotfiles      # install
-stow -v -D -d "$PROFILE_ROOT" -t "$HOME" dotfiles    # uninstall
-stow --adopt -v -d "$PROFILE_ROOT" -t "$HOME" dotfiles  # import
+stow -v -d "$package" -t "$DOTFILES_HOME" .      # scalar install
+stow -v -D -d "$package" -t "$DOTFILES_HOME" .    # scalar uninstall
+# Array package=(.dir1 .dir2):
+local IFS='|'; stow -v -d . -t "$DOTFILES_HOME" --ignore="^(?!(${package[*]//./\\.})(/|$)).*" .
 ```
 
 Stow creates directory-level symlinks (folding), so edits under `profiles/{name}/dotfiles/` are reflected immediately in `$HOME` — no re-stow needed. Re-stow is only required when adding a new top-level path.

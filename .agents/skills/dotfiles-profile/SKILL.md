@@ -44,13 +44,13 @@ export PROFILE_ROOT="$( cd "$( dirname -- "${BASH_SOURCE:-$0}" )" >/dev/null 2>&
 if [ -z "$DOTFILES_ROOT" ]; then
     export DOTFILES_ROOT=$(realpath "$PROFILE_ROOT/../..")
 fi
-export DOTFILES_PACKAGE="${DOTFILES_PACKAGE:-$PROFILE_ROOT/dotfiles}"
 export DOTFILES_HOME="${DOTFILES_HOME:-$HOME}"
 source "$DOTFILES_ROOT/scripts/dotfiles-rc.sh"
 
 name=myapp
 description="What this profile installs"
 supported_os=(macos)    # linux, macos, windows; auto-filled by `dotfiles create`
+package=dotfiles        # or package=(.dir1 .dir2) to cherry-pick an explicit set of folders as the dotfiles package
 depends=()              # required profiles, auto-pulled into profiles to install if missing
 after=()                # order current profile after these during install
 before=()               # order current profile before these during install
@@ -63,7 +63,9 @@ package() { ... }
 
 # Stow the selected dotfiles stow package into DOTFILES_HOME
 install() {
-    stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
+    stow -v -d "$package" -t "$DOTFILES_HOME" .
+    # For array package=(.dir1 .dir2):
+    # local IFS='|'; stow -v -d . -t "$DOTFILES_HOME" --ignore="^(?!(${package[*]//./\\.})(/|$)).*" .
 }
 
 # Re-prepare and update runtime components
@@ -71,12 +73,13 @@ upgrade() { ... }
 
 # Unstow the selected dotfiles stow package
 uninstall() {
-    stow -v -D -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
+    stow -v -D -d "$package" -t "$DOTFILES_HOME" .
+    # local IFS='|'; stow -v -D -d . -t "$DOTFILES_HOME" --ignore="^(?!(${package[*]//./\\.})(/|$)).*" .
 }
 
 if [ "$0" = "$BASH_SOURCE" ]; then
     set -e; "$@"
-}
+fi
 ```
 
 The trailing conditional makes phases directly invokable while enabling `errexit` only for direct execution. Framework sourcing does not inherit it.
@@ -86,16 +89,16 @@ The trailing conditional makes phases directly invokable while enabling `errexit
 | Phase | Purpose | Idempotent? |
 |---|---|---|
 | `prepare` | Install system dependencies (brew, apt, pacman; winget via `_dotfiles_winget_install` on Windows) | Yes (package managers handle this) |
-| `package` | Generate files in `DOTFILES_PACKAGE`: build artifacts, clone plugins, render `.j2` templates | Yes |
+| `package` | Generate files in the dotfiles stow package: build artifacts, clone plugins, render `.j2` templates into `"$package"` (or `"."` for array profiles) | Yes |
 | `install` | Resolve conflicts, then stow the selected dotfiles stow package and run setup | Yes |
 | `upgrade` | Rebuild and redeploy the selected dotfiles stow package, then update runtime components | Yes |
 | `uninstall` | Stop services + `stow -D` to unlink | Yes |
 
 ## Dotfiles stow package paths
 
-`$PROFILE_ROOT/dotfiles` is always the canonical source. `DOTFILES_PACKAGE` is the assembled dotfiles stow package used by generation, status, conflict resolution, Stow, and unstow. `DOTFILES_HOME` is the Stow destination.
+`package` declares the canonical source layout relative to `$PROFILE_ROOT`: a scalar folder (`package=dotfiles`, the default when omitted) stows that directory's contents into `DOTFILES_HOME`, while an array (`package=(.ssh .agents)`) cherry-picks those top-level directories from `$PROFILE_ROOT` into `$DOTFILES_HOME/<dir>`. `DOTFILES_HOME` is the Stow destination.
 
-Precedence is CLI option, environment variable, then profile default:
+External overrides accept:
 
 ```text
 dotfiles package [--package DIR] [--home DIR] PROFILE
@@ -103,32 +106,33 @@ dotfiles install [--package DIR] [--home DIR] PROFILE...
 dotfiles upgrade [--package DIR] [--home DIR] PROFILE...
 ```
 
-When `DOTFILES_PACKAGE` is selected through the environment or `--package`, `dotfiles package` overlays canonical static files into that external dotfiles stow package. Install and upgrade use it as-is; run `dotfiles package` first after static source changes. A selected external dotfiles stow package accepts one profile and install does not add its dependencies; `--home` may apply to multiple profiles.
+When `--package DIR` (or `DOTFILES_PACKAGE` in the caller environment) is selected, `dotfiles package` overlays the profile's canonical static files into that external dotfiles stow package, and `dotfiles_run_profile` overrides `package` (for scalar profiles) or switches working directory to `DIR` (for array profiles) after sourcing `profile.sh`, so downstream lifecycle functions only ever reference `package` and `DOTFILES_HOME`. Install and upgrade skip the static file overlay and run against the external dotfiles stow package; run `dotfiles package` first after static source changes. A selected external dotfiles stow package accepts one profile and install does not add its dependencies; `--home` may apply to multiple profiles.
 
 The external overlay copies files and symlinks recursively, excludes `.git`, and does not delete unmanaged destination files.
 
-Render generated files into `DOTFILES_PACKAGE`. The Codex template reads runtime-managed configuration from `DOTFILES_HOME` first and falls back to the dotfiles stow package destination.
+Render generated files into `"$package"` (for scalar profiles) or `"."` (for array profiles). The Codex template reads runtime-managed configuration from `DOTFILES_HOME` first and falls back to the `dst` argument passed to `render_templates_nunjucks`.
 
 ## Stow conventions
 
 ### Standard invocation
 
 ```bash
-# Install the selected dotfiles stow package
-stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
+# Install scalar package
+stow -v -d "$package" -t "$DOTFILES_HOME" .
 
-# Uninstall
-stow -v -D -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
+# Uninstall scalar package
+stow -v -D -d "$package" -t "$DOTFILES_HOME" .
 
-# Import existing files into profile
-stow --adopt -v -d "$PROFILE_ROOT" -t "$HOME" dotfiles
+# Install / uninstall array package=(.dir1 .dir2)
+local IFS='|'; stow -v -d . -t "$DOTFILES_HOME" --ignore="^(?!(${package[*]//./\\.})(/|$)).*" .
+local IFS='|'; stow -v -D -d . -t "$DOTFILES_HOME" --ignore="^(?!(${package[*]//./\\.})(/|$)).*" .
 ```
 
 ### Directory folding
 
 Stow links at the highest directory level it can:
 
-- `$DOTFILES_HOME/.config/myapp/` doesn't exist → Stow may fold it into one symlink pointing into `DOTFILES_PACKAGE`.
+- `$DOTFILES_HOME/.config/myapp/` doesn't exist → Stow may fold it into one symlink pointing into the dotfiles stow package.
 - `$DOTFILES_HOME/.config/myapp/` exists as a real directory → Stow descends and links individual files inside.
 
 Folded directories are why new files inside an already-stowed directory may appear in `DOTFILES_HOME` without re-running Stow.

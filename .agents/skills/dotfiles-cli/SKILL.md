@@ -53,9 +53,9 @@ Shell integration:
 
 ## Install flow & conflict resolution
 
-`dotfiles install <profile>` runs four stages: `prepare → package → resolve conflicts → install`. The `package()` node here is the profile lifecycle phase; its output is the dotfiles stow package selected by `DOTFILES_PACKAGE`.
+`dotfiles install <profile>` runs four stages: `prepare → package → resolve conflicts → install`. The `package()` node here is the profile lifecycle phase; its output is the dotfiles stow package selected by the profile's `package` metadata (or overridden externally via `--package` / `DOTFILES_PACKAGE`).
 
-Before any stage, the commands that rewrite `DOTFILES_HOME` (`install`, `uninstall`, `import`) run `_dotfiles_ensure_symlinks` and then `_dotfiles_ensure_stow`. The first is a no-op except on Windows, where it probes that `ln -s` produces a native symlink. The second installs Stow from the system package manager, or on Windows calls `_dotfiles_build_stow` to generate it from the GNU source tarball into `scripts/stow/`.
+Before any stage, the commands that write symlinks (`install`, `uninstall`, `import`, where `import` always targets `$HOME`) run `_dotfiles_ensure_symlinks` and then `_dotfiles_ensure_stow`. The first is a no-op except on Windows, where it probes that `ln -s` produces a native symlink. The second installs Stow from the system package manager, or on Windows calls `_dotfiles_build_stow` to generate it from the GNU source tarball into `scripts/stow/`.
 
 When files in `DOTFILES_HOME` conflict with the selected dotfiles stow package, `_dotfiles_resolve_conflicts` prompts per file:
 
@@ -76,18 +76,11 @@ dotfiles install [--package DIR] [--home DIR] PROFILE...
 dotfiles upgrade [--package DIR] [--home DIR] PROFILE...
 ```
 
-Path precedence is CLI option, environment variable, then profile default:
+Inside `profile.sh`, `package` declares the canonical source relative to `$PROFILE_ROOT` (scalar `package=dotfiles` or array `package=(.ssh .agents)`), and `DOTFILES_HOME` sets the stow destination (`${DOTFILES_HOME:-$HOME}`). `profile.sh` consumes `package` and `DOTFILES_HOME` directly.
 
-```bash
-DOTFILES_PACKAGE=${DOTFILES_PACKAGE:-$PROFILE_ROOT/dotfiles}
-DOTFILES_HOME=${DOTFILES_HOME:-$HOME}
-```
-
-CLI options are exported as these variables before lifecycle functions run.
-
-`DOTFILES_PACKAGE` names the assembled dotfiles stow package; `$PROFILE_ROOT/dotfiles` remains its canonical source. `DOTFILES_HOME` names the stow destination.
-
-Running `dotfiles package` with `DOTFILES_PACKAGE` selected through the environment or `--package` overlays canonical static files into that external dotfiles stow package. It copies files and symlinks recursively, excludes `.git`, and does not delete unmanaged destination files. Install and upgrade never perform this overlay; an explicitly selected external dotfiles stow package must already be assembled.
+When `--package DIR` (or `DOTFILES_PACKAGE` in the caller environment) is set:
+- `dotfiles_run_profile` overrides `package="$DIR"` after sourcing a scalar profile, or runs `cd "$DIR"` while preserving `package=(...)` for an array profile.
+- `dotfiles package` overlays the profile's canonical static files and symlinks (from `$PROFILE_ROOT/$package` for scalar profiles, or each `$PROFILE_ROOT/<dir>` for array profiles) into `DIR`, excluding `.git`, before running `package()`. Install and upgrade never perform this overlay; an explicitly selected external dotfiles stow package must already be assembled.
 
 A selected external dotfiles stow package accepts exactly one profile. Install keeps that profile without adding its dependencies. `--home` may be used with multiple profiles.
 
@@ -131,9 +124,9 @@ Profile templates may read runtime-managed state from `DOTFILES_HOME` and fall b
 - **Naming**: `dotfiles_<verb>` for public functions, `_dotfiles_<name>` for internal helpers.
 - **Profile path resolution**: use `dotfiles_profile_dir <name>` to map a profile name to its directory. It searches `profiles/<name>` then `profiles/local/<name>`. All lib functions that take a profile name use this.
 - **Framework profile detection**: `dotfiles_is_profile_dir <dir>` greps for `name=` and `supported_os=` in `<dir>/profile.sh` to verify it's a framework profile (not e.g. a POSIX `profile.sh` that just sets PATH). Used by bootstrap to decide whether a cloned repo needs wrapping. Detection is grep-based rather than source-based to avoid running unintended remote code.
-- **Profile loading**: use `dotfiles_run_profile <profile> <script>` to source a profile.sh and run a lifecycle function or workflow in a subprocess. This isolates side effects (cd, env changes); selected package and home paths are restored from the environment after the profile is sourced.
-- **Metadata reading**: use `dotfiles_load_profile <name>` which sources in a subshell with `set +u` and emits tab-separated fields. Returns non-zero if profile has no `name` variable.
-- **Status checking**: `dotfiles_profile_status <name>` returns one of: `installed`, `not installed`, `partial`, `no dotfiles`. It recursively compares the selected dotfiles stow package with the configured home and handles Stow directory folding.
+- **Profile loading**: use `dotfiles_run_profile <profile> <script>` to source a profile.sh and run a lifecycle function or workflow in a subprocess. This isolates side effects (cd, env changes); after the profile is sourced, `DOTFILES_HOME` is enforced and any external `--package` override is applied to `package` (for scalar profiles) or `$PWD` (for array profiles).
+- **Metadata reading**: use `dotfiles_load_profile <name>` which sources in a subshell with `set +u` and emits unit-separated fields, and `_dotfiles_pkg_layout <profile_dir> [override]` to resolve `(_pkg_root, _pkg_starts[])` for scalar or array `package` metadata.
+- **Status checking**: `dotfiles_profile_status <name>` returns one of: `installed`, `not installed`, `partial`, `empty`, `no dotfiles`. It compares the profile's scalar or array `package` (or external `DOTFILES_PACKAGE` override) against `DOTFILES_HOME` and handles Stow directory folding.
 - **Profile resolution**: `dotfiles_resolve_profiles [profile...]` takes profile names (or discovers all if none given), filters by current OS, and returns a topologically sorted list. It auto-includes dependencies unless `DOTFILES_SKIP_DEPENDENCIES=1`. Used by `bootstrap.sh`; caller is responsible for parsing `DOTFILES_PROFILES` from `.env`.
 - **OS detection**: `dotfiles_current_os` returns `macos`, `linux`, or `windows` (Git Bash / MSYS2).
 - **User-supplied paths**: pass through `dotfiles_posix_path` before comparing with `$HOME`; on Windows it converts `C:\...` to `/c/...`. The CLI does this for `--home`, `--package`, and `import` arguments.
