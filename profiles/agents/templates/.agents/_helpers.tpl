@@ -21,6 +21,32 @@
 {{- "true" if found else "" -}}
 {%- endmacro %}
 
+{% macro resolve_provider(key) -%}
+{%- set prefix = key + "_" %}
+{%- set reference = (os.environ[prefix + "PROVIDER"] or "").split("/") %}
+{%- set id = reference[0].toUpperCase().replaceAll("-", "_") %}
+{%- set model_endpoint = reference.slice(1).join("/") %}
+{%- set provider_key = "AGENTS_" + id + "_PROVIDER" %}
+{%- set endpoints = {} %}
+{%- for name, url in os.environ | dictsort %}
+{%-   set route = name.slice(provider_key.length + 1, -9) %}
+{%-   if id and route and name.startsWith(provider_key + "_") and name.endsWith("_BASE_URL") %}
+{%-     set endpoints = json.merge(endpoints, route.toLowerCase().replaceAll("_", "/"), url) %}
+{%-   endif %}
+{%- endfor %}
+{%- if id and not (os.environ[provider_key] or os.environ[provider_key + "_ENDPOINT"] or os.environ[provider_key + "_BASE_URL"] or os.environ[provider_key + "_API_KEY"] or endpoints | length) %}
+{%-   set _ = fail(prefix + "PROVIDER names " + id + ", which no " + provider_key + "_* variable declares") %}
+{%- endif %}
+{#- Agents see provider names in <provider>/<model> when providers share a model ID. AGENTS_<ID>_PROVIDER
+    renames a provider whose name <ID> cannot spell; the shared gateway is named AGENTS_MODEL_PROVIDER. -#}
+{%- set provider = os.environ[provider_key] or (id.toLowerCase().replaceAll("_", "-") if id else AGENTS_MODEL_PROVIDER or "custom") %}
+{%- set endpoint = os.environ[provider_key + "_ENDPOINT"] or ("" if endpoints | length else "openai") %}
+{#- A provider API key without a base URL selects the endpoint's official API. -#}
+{%- set api_key = os.environ[provider_key + "_API_KEY"] or AGENTS_API_KEY or "" %}
+{%- set base_url = os.environ[provider_key + "_BASE_URL"] or (AGENTS_BASE_URL if not (os.environ[provider_key + "_API_KEY"] or endpoints | length) else "") or "" %}
+{{- {"provider": provider, "provider_key": provider_key, "endpoint": endpoint, "model_endpoint": model_endpoint, "api_key": api_key, "base_url": base_url, "endpoints": endpoints} | dump -}}
+{%- endmacro %}
+
 {% macro resolve_model(selector, effort, default_effort="") -%}
 {%- set selector = selector or "" %}
 {%- set alias = selector.toUpperCase() | replace("-", "_") %}

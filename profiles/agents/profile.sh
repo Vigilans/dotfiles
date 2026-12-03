@@ -68,6 +68,9 @@ install() {
     # writes and Claude Code's runtime state into the dotfiles tree.
     _install_skills_link "$HOME/.agents/skills" "$HOME/.claude/skills"
     mkdir -p "$DOTFILES_HOME/.codex"
+    if _agent_enabled AGENTS_ATIF false; then
+        mkdir -p "$DOTFILES_HOME/.config/atif-sql"
+    fi
     stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" .
     _install_vendor_skills
     if _agent_enabled AGENTS_CLAUDE_CODE true; then
@@ -79,6 +82,9 @@ install() {
         command -v codex &>/dev/null &&
             _codex_sync_plugins
     fi
+    if _agent_enabled AGENTS_ATIF false; then
+        _atif_install install
+    fi
     if _agent_enabled AGENTS_HERDR false; then
         _herdr_install install &&
             _herdr_sync_machines
@@ -89,6 +95,9 @@ install() {
 upgrade() {
     prepare
     package
+    if _agent_enabled AGENTS_ATIF false; then
+        mkdir -p "$DOTFILES_HOME/.config/atif-sql"
+    fi
     stow -v -d "$DOTFILES_PACKAGE" -t "$DOTFILES_HOME" . || return 1
     _install_vendor_skills
     bun x --bun skills update -g -y
@@ -100,6 +109,9 @@ upgrade() {
     if _agent_enabled AGENTS_CODEX true; then
         command -v codex &>/dev/null &&
             _codex_sync_plugins
+    fi
+    if _agent_enabled AGENTS_ATIF false; then
+        _atif_install upgrade
     fi
     if _agent_enabled AGENTS_HERDR false; then
         _herdr_install upgrade &&
@@ -481,6 +493,34 @@ _codex_sync_plugins() {
             server.stdin.end();
         })().catch(error => { console.error(`[agents] ${error.message}`); server?.kill(); process.exitCode = 1; });
 JS
+}
+
+# ---------------------------------------------------------------------------
+# atif-sql
+# ---------------------------------------------------------------------------
+
+_atif_install() {
+    local mode="${1:-install}"
+    local repo="git+https://github.com/Vigilans/atif-sql.git@dev"
+
+    if ! command -v atif-sql &>/dev/null; then
+        uv tool install "$repo" || return 1
+        export PATH="${UV_TOOL_BIN_DIR:-$HOME/.local/bin}:$PATH"
+    elif [ "$mode" = "upgrade" ]; then
+        uv tool install --upgrade "$repo" || return 1
+    fi
+
+    # Keep the conditional atif-sql skill's lockfile under atif-sql's own
+    # config dir so ~/.agents/.skill-lock.json stays clean for non-atif hosts.
+    local lock_root="${XDG_CONFIG_HOME:-$HOME/.config}/atif-sql"
+    if [ ! -d "$HOME/.agents/skills/atif-sql" ]; then
+        mkdir -p "$lock_root"
+        XDG_STATE_HOME="$lock_root" bun x --bun skills add -g -y https://github.com/Vigilans/atif-sql/tree/dev -s atif-sql </dev/null || return 1
+    elif [ "$mode" = "upgrade" ] && [ -f "$lock_root/skills/.skill-lock.json" ]; then
+        XDG_STATE_HOME="$lock_root" bun x --bun skills update -g -y </dev/null || return 1
+    fi
+
+    command -v atif-sql &>/dev/null
 }
 
 # ---------------------------------------------------------------------------

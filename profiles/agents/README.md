@@ -60,7 +60,7 @@ Multimodal aliases stay out of chat model pickers: agents address each model by 
 
 | Variable | Meaning |
 |---|---|
-| `AGENTS_<CATEGORY>_<ALIAS>_MODEL` | Model ID for `<CATEGORY>` in `IMAGE`, `VIDEO`, `TTS`, `ASR`, `OCR`, `OMNI`, `DECISION`. |
+| `AGENTS_<CATEGORY>_<ALIAS>_MODEL` | Model ID for `<CATEGORY>` in `IMAGE`, `VIDEO`, `TTS`, `ASR`, `OCR`, `OMNI`, `DECISION` (`EMBEDDING` uses the same `_MODEL`, `_MODEL_PROVIDER`, and `_MODEL_DEFAULT` variables to populate `atif-sql`'s `[embed]` table when `AGENTS_ATIF=true`). |
 | `AGENTS_<CATEGORY>_<ALIAS>_MODEL_DESCRIPTION` | Description agents use to choose among models in the category. |
 | `AGENTS_<CATEGORY>_<ALIAS>_MODEL_PROVIDER` | `<ID>[/<endpoint>]`: provider serving the model (`<ID>` matched case-insensitively, `-` as `_`), with an optional endpoint override such as `gateway/ark` or `gateway/ark/systemone`. Defaults to `AGENTS_BASE_URL` with the `openai` endpoint under `AGENTS_MODEL_PROVIDER` (default `custom`). |
 | `AGENTS_<CATEGORY>_<ALIAS>_MODEL_CAPABILITIES` | Comma-separated [capabilities](https://github.com/Vigilans/multimodal-mcp#capabilities) (e.g. `generate,edit,reference`). Unset falls back to multimodal-mcp's API notes. |
@@ -84,13 +84,14 @@ Remote machines shared across products are declared once as a JSON array. The de
 
 ## Products
 
-Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code and Codex always render their configuration files so the local layout stays complete; their toggles control CLI installation, upgrades, and runtime sync. OpenCode's toggle controls whether its configuration files are rendered, and Herdr's toggle controls `herdr-core` installation, upgrades, skill sync, and machine sync.
+Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code and Codex always render their configuration files so the local layout stays complete; their toggles control CLI installation, upgrades, and runtime sync. OpenCode's toggle controls whether its configuration files are rendered, `AGENTS_ATIF` (`false` by default) controls `~/.config/atif-sql/config.toml` rendering alongside `atif-sql` CLI and skill stub installation, and Herdr's toggle controls `herdr-core` installation, upgrades, skill sync, and machine sync.
 
 | Product | Toggle | Default | Rules | Skills | MCP | Subagents | Multimodal | Machines |
 |---|---|---|---|---|---|---|---|---|
 | Claude Code | `AGENTS_CLAUDE_CODE` | `true` | `~/.claude/CLAUDE.md` symlink | `~/.claude/skills` symlink | Synced to user scope | `.claude/agents/*.md` | `multimodal` plugin | — |
 | Codex | `AGENTS_CODEX` | `true` | `~/.codex/AGENTS.md` symlink | Native `~/.agents/skills` | Merged into `config.toml` | `.codex/agents/*.toml` | `multimodal` plugin + modality hints | — |
 | OpenCode | `AGENTS_OPENCODE` | `false` | Falls back to `~/.claude/CLAUDE.md` | Native `~/.agents/skills` | Merged into `opencode.json` | `.config/opencode/agents/*.md` | `multimodal` plugin | — |
+| atif-sql | `AGENTS_ATIF` | `false` | — | `atif-sql` stub | — | — | — | — |
 | Herdr | `AGENTS_HERDR` | `false` | — | `herdr-core` stub | — | — | — | `core.json` + `machines.json` sync |
 
 ### Claude Code
@@ -126,6 +127,15 @@ Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code an
 | `AGENTS_OPENCODE` | Enable rendering of OpenCode configuration and subagent files (default `false`). |
 | `AGENTS_OPENCODE_ENABLED_MODELS` | Comma-separated model aliases enabled for OpenCode (case-insensitive; all registered aliases when unset). |
 
+### atif-sql
+
+- **Config** (gated by `AGENTS_ATIF`): Renders `~/.config/atif-sql/config.toml` (`all_corpora = true` plus `[embed]` populated from `AGENTS_EMBEDDING_<ALIAS>_MODEL`, preserving unmanaged tables and fields).
+- **Runtime** (gated by `AGENTS_ATIF`): Installs and updates `atif-sql` via `uv tool` alongside the `atif-sql` skill stub in `~/.agents/skills/atif-sql`.
+
+| Variable | Meaning |
+|---|---|
+| `AGENTS_ATIF` | Enable `~/.config/atif-sql/config.toml` rendering, `atif-sql` CLI installation/upgrade, and skill stub sync (default `false`). |
+
 ### Herdr
 
 - **Runtime** (gated by `AGENTS_HERDR`): Installs and updates `herdr-core` (`hc`) along with the `herdr-core` skill stub in `~/.agents/skills/herdr-core`. When [Machines](#machines) is present, it seeds `core.json` for a matching local `machine_id` and merges the remaining machines into `herdr-core`'s `machines.json`, preserving runtime-observed versions, linger state, and unmanaged entries.
@@ -143,4 +153,4 @@ Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code an
 | `install` | Links `~/.claude/skills` to `~/.agents/skills`, stows the package, restores vendor skills, and runs enabled products' CLI install and runtime sync. |
 | `upgrade` | Re-runs `prepare`, `package`, and `stow`, updates vendor skills, and updates enabled products' CLIs and runtime state. |
 
-Rendered configs (`settings.json`, `config.toml`, `models.json`, `opencode.json`, `mcp.json`, `multimodal/config.toml`, `policy.json`, and generated subagent files) are `.gitignore`'d so generated output and runtime mutations do not dirty the repository. Codex's runtime-owned `auth.json` is ignored separately.
+Rendered configs (`settings.json`, `config.toml`, `models.json`, `opencode.json`, `atif-sql/config.toml`, `mcp.json`, `multimodal/config.toml`, `policy.json`, and generated subagent files) are `.gitignore`'d so generated output and runtime mutations do not dirty the repository. Codex's runtime-owned `auth.json` is ignored separately.

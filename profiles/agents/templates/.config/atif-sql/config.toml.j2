@@ -1,0 +1,35 @@
+{#- Opt-in atif-sql user configuration (AGENTS_ATIF=true), patched incrementally
+    into ~/.config/atif-sql/config.toml from AGENTS_EMBEDDING_<ALIAS>_MODEL. -#}
+{%- from ".agents/_helpers.tpl" import agent_enabled, resolve_provider with context %}
+{%- if (agent_enabled("AGENTS_ATIF", "false") | trim) == "true" %}
+{%- set existing = toml.parse(fs.readFile(DOTFILES_HOME + "/.config/atif-sql/config.toml") or fs.readFile(dst + "/.config/atif-sql/config.toml") or "") %}
+{%- set config = toml.merge(existing, "corpus", toml.merge(existing.corpus or {}, "all_corpora", true)) %}
+{%- set keys = [] %}
+{%- set chosen = "" %}
+{%- for key, model in os.environ | dictsort %}
+{%-   if r/^AGENTS_EMBEDDING_.+_MODEL$/.test(key) and model %}
+{%-     set _ = keys.push(key) %}
+{%-     if os.environ[key + "_DEFAULT"] == "true" %}
+{%-       if chosen %}{%- set _ = fail("AGENTS_EMBEDDING has multiple *_MODEL_DEFAULT=true declarations") %}{%- endif %}
+{%-       set chosen = key %}
+{%-     endif %}
+{%-   endif %}
+{%- endfor %}
+{%- if not chosen and keys.length == 1 %}{%- set chosen = keys[0] %}
+{%- elif not chosen and keys.length > 1 %}{%- set _ = fail("multiple AGENTS_EMBEDDING_*_MODEL entries require one *_MODEL_DEFAULT=true") %}{%- endif %}
+{%- if chosen %}
+{%-   set p = json.parse(resolve_provider(chosen)) %}
+{%-   set url = (p.endpoints[p.model_endpoint or p.endpoint or "openai"] or p.base_url).replace(r/\/+$/, "") %}
+{%-   set embed = {} %}
+{%-   for k, v in existing.embed or {} %}
+{%-     if k not in ["openai_base_url", "openai_api_key"] %}{%- set embed = toml.merge(embed, k, v) %}{%- endif %}
+{%-   endfor %}
+{%-   set embed = toml.merge(embed, "embed_provider", "openai") %}
+{%-   set embed = toml.merge(embed, "embed_provider_name", p.provider.toLowerCase()) %}
+{%-   set embed = toml.merge(embed, "openai_model_id", os.environ[chosen]) %}
+{%-   if url %}{%- set embed = toml.merge(embed, "openai_base_url", url if url.slice(url.indexOf("://") + 3).includes("/") else url + "/v1") %}{%- endif %}
+{%-   if p.api_key %}{%- set embed = toml.merge(embed, "openai_api_key", p.api_key) %}{%- endif %}
+{%-   set config = toml.merge(config, "embed", embed) %}
+{%- endif %}
+{{- toml.stringify(config) }}
+{%- endif %}
