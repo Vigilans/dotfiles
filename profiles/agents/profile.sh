@@ -141,7 +141,7 @@ _machine_id() {
     case "$(dotfiles_current_os)" in
         linux)   tr -d '[:space:]' < /etc/machine-id 2>/dev/null | grep -vx uninitialized || true ;;
         macos)   ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | awk -F'"' '/IOPlatformUUID/ {print $4; exit}' ;;
-        windows) reg query 'HKLM\SOFTWARE\Microsoft\Cryptography' /v MachineGuid 2>/dev/null | awk '/MachineGuid/ {print $NF; exit}' | tr -d '\r' ;;
+        windows) MSYS_NO_PATHCONV=1 reg query 'HKLM\SOFTWARE\Microsoft\Cryptography' /v MachineGuid 2>/dev/null | awk '/MachineGuid/ {print $NF; exit}' | tr -d '\r' ;;
     esac
 }
 
