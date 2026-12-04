@@ -26,7 +26,7 @@
       "source": "QingYunA/answer-me-with-html",
       "sourceType": "github",
       "sourceUrl": "https://github.com/QingYunA/answer-me-with-html.git",
-      "updatedAt": "2026-12-03T15:35:33.163Z"
+      "updatedAt": "2026-12-03T16:27:54.198Z"
     },
     "context7-cli": {
       "installedAt": "2026-09-13T04:24:10.856Z",
@@ -77,6 +77,7 @@
       "updatedAt": "2026-10-13T15:27:36.151Z"
     },
     "writing-for-agents": {
+      "commit": "1f8d61cb8488f474a657391d7d7bdb78a36642d7",
       "installedAt": "2026-11-05T06:07:44.799Z",
       "pluginName": "mattpocock-skills",
       "skillFolderHash": "ad2925850efb8973a72d2e666f7a975f9a2d4a9b",
@@ -84,7 +85,7 @@
       "source": "mattpocock/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git",
-      "updatedAt": "2026-11-05T06:07:44.799Z"
+      "updatedAt": "2026-12-03T16:27:58.509Z"
     },
     "writing-skills": {
       "installedAt": "2026-11-04T12:47:15.016Z",
