@@ -27,7 +27,13 @@
 {#- Custom aliases are listed in /model's picker by model ID, which also lets
     /model select them without a validation request. -#}
 {%- set picker = [] -%}
+{%- set reminder_modes = ["off", "countdown", "padded-countdown", "fixed", "infinite"] -%}
 {%- set model_settings = {} -%}
+{%- set raw_top_reminder = (os.environ["AGENTS_CLAUDE_CODE_TOTAL_TOKENS_REMINDER"] or "").trim().toLowerCase() -%}
+{%- set top_token_reminder = "countdown" if raw_top_reminder == "true" else ("off" if raw_top_reminder == "false" else raw_top_reminder) -%}
+{%- if top_token_reminder and not reminder_modes.includes(top_token_reminder) -%}
+{%-   set _ = fail("AGENTS_CLAUDE_CODE_TOTAL_TOKENS_REMINDER must be true, false, or one of " + reminder_modes.join(", ")) -%}
+{%- endif -%}
 {
   "env": {
     {%- if AGENTS_API_KEY %}
@@ -86,6 +92,14 @@
     {%-         set _ = fail("AGENTS_" + alias + "_AUTO_COMPACT_LIMIT must be an integer >= 100000 or 'auto'") %}
     {%-       endif %}
     {%-     endif %}
+    {%-     set raw_reminder = (os.environ["AGENTS_" + alias + "_TOTAL_TOKENS_REMINDER"] or "").trim().toLowerCase() %}
+    {%-     if raw_reminder %}
+    {%-       set parsed_reminder = "countdown" if raw_reminder == "true" else ("off" if raw_reminder == "false" else raw_reminder) %}
+    {%-       if not reminder_modes.includes(parsed_reminder) %}
+    {%-         set _ = fail("AGENTS_" + alias + "_TOTAL_TOKENS_REMINDER must be true, false, or one of " + reminder_modes.join(", ")) %}
+    {%-       endif %}
+    {%-       set entry_settings = json.merge(entry_settings, "totalTokensReminder", parsed_reminder) %}
+    {%-     endif %}
     {%-     if entry_settings | length %}
     {%-       set model_settings = json.merge(model_settings, settings_key, entry_settings) %}
     {%-     endif %}
@@ -131,6 +145,9 @@
   "effortLevel": "max",
   {%- if os.environ["AGENTS_AUTO_COMPACT_LIMIT_1M"] %}
   "autoCompactWindow": {{ os.environ["AGENTS_AUTO_COMPACT_LIMIT_1M"] | int }},
+  {%- endif %}
+  {%- if top_token_reminder %}
+  "totalTokensReminder": {{ top_token_reminder | dump }},
   {%- endif %}
   {%- if model_settings | length %}
   "modelSettings": {{ model_settings | dump(2) | indent(2) }},

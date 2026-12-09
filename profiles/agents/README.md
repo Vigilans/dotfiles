@@ -105,6 +105,8 @@ Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code an
 | `AGENTS_CLAUDE_CODE` | Enable CLI installation/upgrade and runtime plugin/MCP sync (default `true`). |
 | `AGENTS_CLAUDE_CODE_ENABLED_MODELS` | Comma-separated model aliases enabled for Claude Code (case-insensitive; all registered aliases when unset). |
 | `AGENTS_CLAUDE_CODE_SUBSCRIPTION_LOGIN` | Set to `true` to retain Claude subscription authentication when the configured provider supports a separate auth header. |
+| `AGENTS_CLAUDE_CODE_TOTAL_TOKENS_REMINDER` | Top-level `totalTokensReminder` mode: `true` (`countdown`), `false` (`off`), or a native mode (`off`, `countdown`, `padded-countdown`, `fixed`, `infinite`). |
+| `AGENTS_<ALIAS>_TOTAL_TOKENS_REMINDER` | Per-model `modelSettings.<model>.totalTokensReminder` override (same values as `AGENTS_CLAUDE_CODE_TOTAL_TOKENS_REMINDER`; used by `countdown-autocompact-fix`). |
 
 ### Codex
 
