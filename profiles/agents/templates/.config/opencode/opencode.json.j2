@@ -37,8 +37,12 @@
 {%-     set long_context = model.endsWith("[1m]") %}
 {%-     set slug = model.slice(0, -4) if long_context else model %}
 {%-     set effort = os.environ["AGENTS_" + alias + "_REASONING_EFFORT"] %}
+{%-     set auto_compact_limit = (os.environ["AGENTS_" + alias + "_AUTO_COMPACT_LIMIT"] or "").trim() %}
 {%-     if effort and not effort_levels.includes(effort) %}
 {%-       set _ = fail("AGENTS_" + alias + "_REASONING_EFFORT must be one of " + effort_levels.join(", ")) %}
+{%-     endif %}
+{%-     if auto_compact_limit and auto_compact_limit.toLowerCase() != "auto" and not (r/^\d+$/.test(auto_compact_limit) and (auto_compact_limit | int) > 0) %}
+{%-       set _ = fail("AGENTS_" + alias + "_AUTO_COMPACT_LIMIT must be a positive integer or 'auto'") %}
 {%-     endif %}
 {%-     set seen = collected[slug] %}
 {%-     if not seen %}
@@ -51,7 +55,8 @@
           "long_context": long_context,
           "name": (seen.name if seen else "") or os.environ["AGENTS_" + alias + "_MODEL_NAME"] or alias,
           "effort": effort,
-          "modalities": (seen.modalities if seen else "") or os.environ["AGENTS_" + alias + "_MODEL_MODALITIES"]
+          "modalities": (seen.modalities if seen else "") or os.environ["AGENTS_" + alias + "_MODEL_MODALITIES"],
+          "auto_compact_limit": (seen.auto_compact_limit if seen else "") or auto_compact_limit
         }) %}
 {%-   endif %}
 {%- endfor %}
@@ -114,9 +119,10 @@
           },
           "limit": {
             "context": {{ 1000000 if entry.long_context else 272000 }},
-            {%- if entry.long_context and AGENTS_AUTO_COMPACT_LIMIT_1M %}
+            {%- set compact_limit = entry.auto_compact_limit or (os.environ["AGENTS_AUTO_COMPACT_LIMIT_1M"] if entry.long_context else "") %}
+            {%- if compact_limit and compact_limit.toLowerCase() != "auto" %}
             {#- OpenCode subtracts its default 20k compaction buffer from limit.input. -#}
-            "input": {{ (AGENTS_AUTO_COMPACT_LIMIT_1M | int) + 20000 }},
+            "input": {{ (compact_limit | int) + 20000 }},
             {%- endif %}
             "output": 32768
           }

@@ -165,8 +165,12 @@ For audio or video analysis, find and use the `multimodal` subagent. Its descrip
 {%-     set name = os.environ["AGENTS_" + alias + "_MODEL_NAME"] %}
 {%-     set effort = os.environ["AGENTS_" + alias + "_REASONING_EFFORT"] %}
 {%-     set modalities = os.environ["AGENTS_" + alias + "_MODEL_MODALITIES"] %}
+{%-     set auto_compact_limit = (os.environ["AGENTS_" + alias + "_AUTO_COMPACT_LIMIT"] or "").trim() %}
 {%-     if effort and not efforts.includes(effort) %}
 {%-       set _ = fail("AGENTS_" + alias + "_REASONING_EFFORT must be one of " + efforts.join(", ")) %}
+{%-     endif %}
+{%-     if auto_compact_limit and auto_compact_limit.toLowerCase() != "auto" and not (r/^\d+$/.test(auto_compact_limit) and (auto_compact_limit | int) > 0) %}
+{%-       set _ = fail("AGENTS_" + alias + "_AUTO_COMPACT_LIMIT must be a positive integer or 'auto'") %}
 {%-     endif %}
 {%-     set seen = collected[slug] %}
 {%-     if seen %}
@@ -176,6 +180,9 @@ For audio or video analysis, find and use the `multimodal` subagent. Its descrip
 {%-       if name and seen.name and name != seen.name %}
 {%-         set _ = fail("aliases for " + slug + " disagree on the model name") %}
 {%-       endif %}
+{%-       if auto_compact_limit and seen.auto_compact_limit and auto_compact_limit.toLowerCase() != seen.auto_compact_limit.toLowerCase() %}
+{%-         set _ = fail("aliases for " + slug + " disagree on auto compact limit") %}
+{%-       endif %}
 {%-     else %}
 {%-       set _ = slugs.push(slug) %}
 {%-     endif %}
@@ -184,7 +191,8 @@ For audio or video analysis, find and use the `multimodal` subagent. Its descrip
           "name": (seen.name if seen else "") or name,
           "description": (seen.description if seen else "") or os.environ["AGENTS_" + alias + "_MODEL_DESCRIPTION"],
           "effort": (seen.effort if seen else "") or effort,
-          "modalities": (seen.modalities if seen else "") or modalities
+          "modalities": (seen.modalities if seen else "") or modalities,
+          "auto_compact_limit": (seen.auto_compact_limit if seen else "") or auto_compact_limit
         }) %}
 {%-   endif %}
 {%- endfor %}
@@ -209,7 +217,8 @@ For audio or video analysis, find and use the `multimodal` subagent. Its descrip
             "name": os.environ["AGENTS_" + alias + "_MODEL_NAME"],
             "description": os.environ["AGENTS_" + alias + "_MODEL_DESCRIPTION"],
             "effort": resolved.effort,
-            "modalities": os.environ["AGENTS_" + alias + "_MODEL_MODALITIES"]
+            "modalities": os.environ["AGENTS_" + alias + "_MODEL_MODALITIES"],
+            "auto_compact_limit": (os.environ["AGENTS_" + alias + "_AUTO_COMPACT_LIMIT"] or "").trim()
           }) %}
 {%-     endif %}
 {%-   endif %}
@@ -255,9 +264,10 @@ For audio or video analysis, find and use the `multimodal` subagent. Its descrip
 {%-     set model = json.merge(model, "context_window", 1000000) %}
 {%-     set model = json.merge(model, "max_context_window", 1000000) %}
 {%-   endif %}
-{%-   if entry.long_context and AGENTS_AUTO_COMPACT_LIMIT_1M %}
+{%-   set compact_limit = entry.auto_compact_limit or (os.environ["AGENTS_AUTO_COMPACT_LIMIT_1M"] if entry.long_context else "") %}
+{%-   if compact_limit and compact_limit.toLowerCase() != "auto" %}
 {%-     set model = json.merge(model, "effective_context_window_percent", 100) %}
-{%-     set model = json.merge(model, "auto_compact_token_limit", AGENTS_AUTO_COMPACT_LIMIT_1M | int) %}
+{%-     set model = json.merge(model, "auto_compact_token_limit", compact_limit | int) %}
 {%-   endif %}
 {%-   set model = json.merge(model, "visibility", "list" if visible_slugs.includes(slug) else "hide") %}
 {%-   set model = json.merge(model, "supported_in_api", true) %}

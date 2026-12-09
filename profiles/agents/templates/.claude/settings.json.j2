@@ -27,6 +27,7 @@
 {#- Custom aliases are listed in /model's picker by model ID, which also lets
     /model select them without a validation request. -#}
 {%- set picker = [] -%}
+{%- set model_settings = {} -%}
 {
   "env": {
     {%- if AGENTS_API_KEY %}
@@ -73,6 +74,21 @@
     {%-     if description %}
     "ANTHROPIC_DEFAULT_{{ alias }}_MODEL_DESCRIPTION": "{{ description }}",
     {%-     endif %}
+    {%-     set settings_key = model.slice(0, -4) if model.endsWith("[1m]") else model %}
+    {%-     set entry_settings = model_settings[settings_key] or {} %}
+    {%-     set raw_compact_limit = (os.environ["AGENTS_" + alias + "_AUTO_COMPACT_LIMIT"] or "").trim() %}
+    {%-     if raw_compact_limit %}
+    {%-       if raw_compact_limit.toLowerCase() == "auto" %}
+    {%-         set entry_settings = json.merge(entry_settings, "autoCompactWindow", "auto") %}
+    {%-       elif r/^\d+$/.test(raw_compact_limit) and (raw_compact_limit | int) >= 100000 %}
+    {%-         set entry_settings = json.merge(entry_settings, "autoCompactWindow", raw_compact_limit | int) %}
+    {%-       else %}
+    {%-         set _ = fail("AGENTS_" + alias + "_AUTO_COMPACT_LIMIT must be an integer >= 100000 or 'auto'") %}
+    {%-       endif %}
+    {%-     endif %}
+    {%-     if entry_settings | length %}
+    {%-       set model_settings = json.merge(model_settings, settings_key, entry_settings) %}
+    {%-     endif %}
     {%-   endif %}
     {%- endfor %}
     {%- if ANTHROPIC_SMALL_FAST_MODEL %}
@@ -113,8 +129,11 @@
   },
   {%- endif %}
   "effortLevel": "max",
-  {%- if AGENTS_AUTO_COMPACT_LIMIT_1M %}
-  "autoCompactWindow": {{ AGENTS_AUTO_COMPACT_LIMIT_1M | int }},
+  {%- if os.environ["AGENTS_AUTO_COMPACT_LIMIT_1M"] %}
+  "autoCompactWindow": {{ os.environ["AGENTS_AUTO_COMPACT_LIMIT_1M"] | int }},
+  {%- endif %}
+  {%- if model_settings | length %}
+  "modelSettings": {{ model_settings | dump(2) | indent(2) }},
   {%- endif %}
   "cleanupPeriodDays": 90,
   "showThinkingSummaries": true,

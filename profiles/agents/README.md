@@ -51,6 +51,7 @@ Chat endpoints and models are declared once through the [`.env` channel](../READ
 | `AGENTS_<ALIAS>_MODEL_MODALITIES` | Comma-separated input modalities (`text`, `image`, `audio`), defaulting to `text,image`. |
 | `AGENTS_MODEL_SUPPORTS_EFFORT_SUFFIX` | Set to `true` for gateways that select effort via a model-name suffix instead of a request parameter. |
 | `AGENTS_AUTO_COMPACT_LIMIT_1M` | Auto-compaction token budget for 1M-context models, shared across products. |
+| `AGENTS_<ALIAS>_AUTO_COMPACT_LIMIT` | Per-model auto-compaction token budget (`>= 100000` for Claude Code) or `auto` to use the product default instead of `AGENTS_AUTO_COMPACT_LIMIT_1M`. |
 
 ### Multimodal
 
