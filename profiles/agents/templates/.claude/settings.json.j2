@@ -34,11 +34,12 @@
 {%- if top_token_reminder and not reminder_modes.includes(top_token_reminder) -%}
 {%-   set _ = fail("AGENTS_CLAUDE_CODE_TOTAL_TOKENS_REMINDER must be true, false, or one of " + reminder_modes.join(", ")) -%}
 {%- endif -%}
+{%- set api_key_header = (os.environ["AGENTS_API_KEY_HEADER"] or "").trim() -%}
 {
   "env": {
     {%- if AGENTS_API_KEY %}
-    {%-   if AGENTS_CLAUDE_CODE_SUBSCRIPTION_LOGIN == "true" and AGENTS_MODEL_PROVIDER == "litellm" %}
-    "ANTHROPIC_CUSTOM_HEADERS": "x-litellm-api-key: {{ AGENTS_API_KEY }}",
+    {%-   if AGENTS_CLAUDE_CODE_SUBSCRIPTION_LOGIN == "true" and api_key_header %}
+    "ANTHROPIC_CUSTOM_HEADERS": "{{ api_key_header }}: {{ AGENTS_API_KEY }}",
     {%-   else %}
     "ANTHROPIC_AUTH_TOKEN": "{{ AGENTS_API_KEY }}",
     {%-   endif %}

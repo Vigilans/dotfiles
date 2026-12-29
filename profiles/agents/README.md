@@ -43,6 +43,7 @@ Chat endpoints and models are declared once through the [`.env` channel](../READ
 |---|---|
 | `AGENTS_BASE_URL` | Shared gateway endpoint. |
 | `AGENTS_API_KEY` | Credential for that endpoint. |
+| `AGENTS_API_KEY_HEADER` | Optional HTTP header carrying `AGENTS_API_KEY` when a product's account login is enabled (for example `x-litellm-api-key`), leaving `Authorization` for the account token to pass through to the gateway. |
 | `AGENTS_MODEL_PROVIDER` | Provider name, for products that require one. |
 | `AGENTS_<ALIAS>_MODEL` | Canonical model ID; declaring one registers `<ALIAS>`. A trailing `[1m]` marks a 1M-context deployment. |
 | `AGENTS_<ALIAS>_MODEL_NAME` | Display name shown in model pickers. |
@@ -104,7 +105,7 @@ Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code an
 |---|---|
 | `AGENTS_CLAUDE_CODE` | Enable CLI installation/upgrade and runtime plugin/MCP sync (default `true`). |
 | `AGENTS_CLAUDE_CODE_ENABLED_MODELS` | Comma-separated model aliases enabled for Claude Code (case-insensitive; all registered aliases when unset). |
-| `AGENTS_CLAUDE_CODE_SUBSCRIPTION_LOGIN` | Set to `true` to retain Claude subscription authentication when the configured provider supports a separate auth header. |
+| `AGENTS_CLAUDE_CODE_SUBSCRIPTION_LOGIN` | Set to `true` to retain Claude subscription authentication when `AGENTS_API_KEY_HEADER` is set. |
 | `AGENTS_CLAUDE_CODE_TOTAL_TOKENS_REMINDER` | Top-level `totalTokensReminder` mode: `true` (`countdown`), `false` (`off`), or a native mode (`off`, `countdown`, `padded-countdown`, `fixed`, `infinite`). |
 | `AGENTS_<ALIAS>_TOTAL_TOKENS_REMINDER` | Per-model `modelSettings.<model>.totalTokensReminder` override (same values as `AGENTS_CLAUDE_CODE_TOTAL_TOKENS_REMINDER`; used by `countdown-autocompact-fix`). |
 
@@ -117,7 +118,7 @@ Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code an
 |---|---|
 | `AGENTS_CODEX` | Enable CLI installation/upgrade and runtime plugin sync (default `true`). |
 | `AGENTS_CODEX_ENABLED_MODELS` | Comma-separated model aliases enabled for Codex (case-insensitive; all registered aliases when unset). |
-| `AGENTS_CODEX_CHATGPT_LOGIN` | Set to `true` to require a ChatGPT/API-key login while keeping the gateway credential provider-scoped. |
+| `AGENTS_CODEX_CHATGPT_LOGIN` | Set to `true` to require a ChatGPT/API-key login; sends `AGENTS_API_KEY` in `AGENTS_API_KEY_HEADER` to pass the ChatGPT token through when set, otherwise keeps the gateway credential provider-scoped. |
 | `AGENTS_CODEX_AUTO_REVIEW_MODEL_OVERRIDE` | Approval-review model ID; unset preserves the upstream override or uses the sole enabled model with an upstream review policy. |
 | `AGENTS_CODEX_MULTI_AGENT_VERSION` | Multi-agent backend (`v1` or `v2`, default `v2`). Sets both the catalog version and matching feature flag. |
 
