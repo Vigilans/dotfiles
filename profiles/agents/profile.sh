@@ -589,7 +589,7 @@ _herdr_sync_machines() {
                 (.machine_id // "" | ascii_downcase) == ($m | ascii_downcase)
                 and (.id | type == "string" and length > 0)
                 and (.name | type == "string" and length > 0)
-            ) | {id, name})
+            ) | {id, name: (.name | ascii_downcase)})
         ' "$src" > "$state/core.json.tmp" 2>/dev/null \
             && mv "$state/core.json.tmp" "$state/core.json" \
             || rm -f "$state/core.json.tmp"
@@ -604,7 +604,7 @@ _herdr_sync_machines() {
             (.id | type == "string" and length > 0)
             and ($m == "" or (.machine_id // "" | ascii_downcase) != ($m | ascii_downcase))
             and ($id == "" or .id != $id)
-        ) | ($old[.id] // {}) as $o | {
+        ) | .name |= ascii_downcase | ($old[.id] // {}) as $o | {
             name,
             target,
             via: (.via // false),
