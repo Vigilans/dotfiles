@@ -86,7 +86,7 @@ Remote machines shared across products are declared once as a JSON array. The de
 
 ## Products
 
-Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code and Codex always render their configuration files so the local layout stays complete; their toggles control CLI installation, upgrades, and runtime sync. OpenCode's toggle controls whether its configuration files are rendered, Antigravity's toggle controls CLI installation, upgrades, and MCP sync, `AGENTS_ATIF` (`false` by default) controls `~/.config/atif-sql/config.toml` rendering alongside `atif-sql` CLI and skill stub installation, and Herdr's toggle controls `herdr-core` installation, upgrades, skill sync, and machine sync.
+Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code and Codex always render their configuration files so the local layout stays complete; their toggles control CLI installation, upgrades, and runtime sync. OpenCode's toggle controls whether its configuration files are rendered, Antigravity's toggle controls `settings.json` rendering, CLI installation, upgrades, and MCP sync, `AGENTS_ATIF` (`false` by default) controls `~/.config/atif-sql/config.toml` rendering alongside `atif-sql` CLI and skill stub installation, and Herdr's toggle controls `herdr-core` installation, upgrades, skill sync, and machine sync.
 
 | Product | Toggle | Default | Rules | Skills | MCP | Subagents | Multimodal | Machines |
 |---|---|---|---|---|---|---|---|---|
@@ -134,12 +134,12 @@ Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code an
 
 ### Antigravity
 
-- **Config**: Links `~/.gemini/config/AGENTS.md` to the shared rules. Antigravity truncates rule files above 24,000 bytes. Skills are read natively from `~/.agents/skills` (CLI 1.5.16 or later). Models and endpoints stay on Antigravity's own account login.
+- **Config**: Links `~/.gemini/config/AGENTS.md` to the shared rules (Antigravity truncates rule files above 24,000 bytes). When `AGENTS_ANTIGRAVITY` is enabled, patches `~/.gemini/antigravity-cli/settings.json` to run tools without approval prompts (`toolPermission`, `allowNonWorkspaceAccess`), preserving every other key. Skills are read natively from `~/.agents/skills` (CLI 1.5.16 or later). Models and endpoints stay on Antigravity's own account login.
 - **Runtime** (gated by `AGENTS_ANTIGRAVITY`): Installs and updates the `agy` CLI and merges shared MCP servers into `~/.gemini/config/mcp_config.json`, preserving machine-local servers and per-server settings such as `disabled`. Registers the [Multimodal](#multimodal) server as `multimodal` when its config exists. Servers using the legacy SSE transport are skipped.
 
 | Variable | Meaning |
 |---|---|
-| `AGENTS_ANTIGRAVITY` | Enable `agy` CLI installation/upgrade and MCP sync (default `false`). |
+| `AGENTS_ANTIGRAVITY` | Enable `settings.json` rendering, `agy` CLI installation/upgrade, and MCP sync (default `false`). |
 
 ### atif-sql
 

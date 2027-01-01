@@ -67,7 +67,7 @@ install() {
     # into symlinks pointing at the repo, redirecting skills CLI real-dir
     # writes and Claude Code's runtime state into the dotfiles tree.
     _install_skills_link "$HOME/.agents/skills" "$HOME/.claude/skills"
-    mkdir -p "$DOTFILES_HOME/.codex" "$DOTFILES_HOME/.gemini/config"
+    mkdir -p "$DOTFILES_HOME/.codex" "$DOTFILES_HOME/.gemini/config" "$DOTFILES_HOME/.gemini/antigravity-cli"
     if _agent_enabled AGENTS_ATIF false; then
         mkdir -p "$DOTFILES_HOME/.config/atif-sql"
     fi
@@ -99,7 +99,7 @@ install() {
 upgrade() {
     prepare
     package
-    mkdir -p "$DOTFILES_HOME/.gemini/config"
+    mkdir -p "$DOTFILES_HOME/.gemini/config" "$DOTFILES_HOME/.gemini/antigravity-cli"
     if _agent_enabled AGENTS_ATIF false; then
         mkdir -p "$DOTFILES_HOME/.config/atif-sql"
     fi

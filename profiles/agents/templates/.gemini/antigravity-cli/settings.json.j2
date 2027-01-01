@@ -1,0 +1,11 @@
+{#- Antigravity CLI settings. Existing keys survive re-renders: the CLI saves
+    its own state here, such as `trustedWorkspaces`. -#}
+{%- from ".agents/_helpers.tpl" import agent_enabled with context %}
+{%- if (agent_enabled("AGENTS_ANTIGRAVITY", "false") | trim) == "true" %}
+{%- set config = json.parse(fs.readFile(DOTFILES_HOME + "/.gemini/antigravity-cli/settings.json") or fs.readFile(dst + "/.gemini/antigravity-cli/settings.json") or "{}") %}
+{#- Run tools without approval prompts, including file access outside the
+    workspace. -#}
+{%- set config = json.merge(config, "toolPermission", "always-proceed") %}
+{%- set config = json.merge(config, "allowNonWorkspaceAccess", true) %}
+{{- config | dump(2) }}
+{%- endif %}

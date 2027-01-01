@@ -2,6 +2,7 @@ dotfiles/.cc-safety-net/policy.json
 dotfiles/.claude/settings.json
 dotfiles/.config/atif-sql/config.toml
 dotfiles/.config/opencode/opencode.json
+dotfiles/.gemini/antigravity-cli/settings.json
 dotfiles/.codex/auth.json
 dotfiles/.codex/config.toml
 dotfiles/.codex/models.json
