@@ -178,6 +178,9 @@ _install_skills_link() {
 
 # Restore vendor skills declared in ~/.agents/.skill-lock.json that aren't
 # already on disk. Idempotent: existing skill folders are skipped.
+# `-a universal` installs to ~/.agents/skills alone; by default the CLI also
+# links each skill into every detected agent's own directory. `skills update`
+# refreshes existing locations, so it needs no agent option.
 _install_vendor_skills() {
     local lock="$HOME/.agents/.skill-lock.json"
     [ -f "$lock" ] || return 0
@@ -186,7 +189,7 @@ _install_vendor_skills() {
     while IFS=$'\t' read -r skill source; do
         [ -d "$HOME/.agents/skills/$skill" ] && continue
         echo "[agents] installing skill $skill from $source"
-        bun x --bun skills add -g -y "$source" -s "$skill" </dev/null
+        bun x --bun skills add -g -y "$source" -s "$skill" -a universal </dev/null
     done < <(jq -r '.skills | to_entries[] | "\(.key)\t\(.value.source)"' "$lock")
 }
 
@@ -515,7 +518,7 @@ _atif_install() {
     local lock_root="${XDG_CONFIG_HOME:-$HOME/.config}/atif-sql"
     if [ ! -d "$HOME/.agents/skills/atif-sql" ]; then
         mkdir -p "$lock_root"
-        XDG_STATE_HOME="$lock_root" bun x --bun skills add -g -y https://github.com/Vigilans/atif-sql/tree/dev -s atif-sql </dev/null || return 1
+        XDG_STATE_HOME="$lock_root" bun x --bun skills add -g -y https://github.com/Vigilans/atif-sql/tree/dev -s atif-sql -a universal </dev/null || return 1
     elif [ "$mode" = "upgrade" ] && [ -f "$lock_root/skills/.skill-lock.json" ]; then
         XDG_STATE_HOME="$lock_root" bun x --bun skills update -g -y </dev/null || return 1
     fi
@@ -563,7 +566,7 @@ _herdr_install() {
     state_root=$(_herdr_state_root)
     if [ ! -d "$HOME/.agents/skills/herdr-core" ]; then
         mkdir -p "$state_root"
-        XDG_STATE_HOME="$state_root" bun x --bun skills add -g -y herdrdev/herdr-core -s herdr-core </dev/null || return 1
+        XDG_STATE_HOME="$state_root" bun x --bun skills add -g -y herdrdev/herdr-core -s herdr-core -a universal </dev/null || return 1
     elif [ "$mode" = "upgrade" ] && [ -f "$state_root/skills/.skill-lock.json" ]; then
         XDG_STATE_HOME="$state_root" bun x --bun skills update -g -y </dev/null || return 1
     fi
