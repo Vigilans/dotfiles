@@ -84,6 +84,7 @@ install() {
     fi
     if _agent_enabled AGENTS_ANTIGRAVITY false; then
         _antigravity_install install &&
+            _antigravity_sync_plugins install &&
             _antigravity_sync_mcp
     fi
     if _agent_enabled AGENTS_ATIF false; then
@@ -117,6 +118,7 @@ upgrade() {
     fi
     if _agent_enabled AGENTS_ANTIGRAVITY false; then
         _antigravity_install upgrade &&
+            _antigravity_sync_plugins upgrade &&
             _antigravity_sync_mcp
     fi
     if _agent_enabled AGENTS_ATIF false; then
@@ -539,6 +541,45 @@ _antigravity_install() {
     fi
 
     command -v agy &>/dev/null
+}
+
+# Install the plugins enabled in ~/.gemini/config/config.json. Antigravity has no
+# setting for plugin sources, so they are looked up by name in the GitHub
+# marketplaces declared in ~/.claude/settings.json. Names found in none of them,
+# such as built-in plugins, are skipped.
+#   mode=install: install missing plugins, skip already-installed.
+#   mode=upgrade: reinstall every plugin; `agy` has no plugin update command.
+_antigravity_sync_plugins() {
+    mode="${1:-install}" bun - <<'JS'
+        import fs from 'node:fs';
+        import { execFileSync } from 'node:child_process';
+
+        const home = process.env.HOME;
+        const read = path => JSON.parse(fs.readFileSync(`${home}/${path}`, 'utf8'));
+
+        (async () => {
+            const pending = new Set(Object.entries(read('.gemini/config/config.json').plugins || {})
+                .filter(([name, plugin]) => plugin.enabled && (process.env.mode === 'upgrade' ||
+                    !fs.existsSync(`${home}/.gemini/config/plugins/${name}`)))
+                .map(([name]) => name));
+            if (!pending.size) return;
+
+            for (const { source } of Object.values(read('.claude/settings.json').extraKnownMarketplaces || {})) {
+                if (source.source !== 'github') continue;
+                const url = `https://raw.githubusercontent.com/${source.repo}/HEAD/.claude-plugin/marketplace.json`;
+                const response = await fetch(url);
+                if (!response.ok) throw new Error(`failed to fetch ${url}: ${response.status}`);
+
+                for (const plugin of (await response.json()).plugins) {
+                    if (plugin.source.source !== 'url' || !pending.delete(plugin.name)) continue;
+                    const repo = plugin.source.url.replace(/\.git$/, '');
+                    const target = plugin.source.ref ? `${repo}/tree/${plugin.source.ref}` : repo;
+                    console.log(`[agents] installing Antigravity plugin ${plugin.name}`);
+                    execFileSync('agy', ['plugin', 'install', target], { stdio: ['ignore', 'inherit', 'inherit'] });
+                }
+            }
+        })().catch(error => { console.error(`[agents] ${error.message}`); process.exitCode = 1; });
+JS
 }
 
 # Merge shared MCP servers from ~/.agents/mcp/mcp.json into Antigravity's global

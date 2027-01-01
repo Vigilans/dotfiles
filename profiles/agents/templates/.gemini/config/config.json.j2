@@ -1,0 +1,12 @@
+{#- Antigravity customization state, declaring the plugins that
+    `_antigravity_sync_plugins` installs. Existing keys survive re-renders: the
+    CLI records plugin enablement here. -#}
+{%- from ".agents/_helpers.tpl" import agent_enabled with context %}
+{%- if (agent_enabled("AGENTS_ANTIGRAVITY", "false") | trim) == "true" %}
+{%- set config = json.parse(fs.readFile(DOTFILES_HOME + "/.gemini/config/config.json") or fs.readFile(dst + "/.gemini/config/config.json") or "{}") %}
+{%- set plugins = config.plugins or {} %}
+{%- set plugin = json.merge(plugins["cc-safety-net"] or {}, "enabled", true) %}
+{%- set plugins = json.merge(plugins, "cc-safety-net", plugin) %}
+{%- set config = json.merge(config, "plugins", plugins) %}
+{{- config | dump(2) }}
+{%- endif %}
