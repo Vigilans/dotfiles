@@ -67,7 +67,7 @@ install() {
     # into symlinks pointing at the repo, redirecting skills CLI real-dir
     # writes and Claude Code's runtime state into the dotfiles tree.
     _install_skills_link "$HOME/.agents/skills" "$HOME/.claude/skills"
-    mkdir -p "$DOTFILES_HOME/.codex"
+    mkdir -p "$DOTFILES_HOME/.codex" "$DOTFILES_HOME/.gemini/config"
     if _agent_enabled AGENTS_ATIF false; then
         mkdir -p "$DOTFILES_HOME/.config/atif-sql"
     fi
@@ -82,6 +82,10 @@ install() {
         command -v codex &>/dev/null &&
             _codex_sync_plugins
     fi
+    if _agent_enabled AGENTS_ANTIGRAVITY false; then
+        _antigravity_install install &&
+            _antigravity_sync_mcp
+    fi
     if _agent_enabled AGENTS_ATIF false; then
         _atif_install install
     fi
@@ -95,6 +99,7 @@ install() {
 upgrade() {
     prepare
     package
+    mkdir -p "$DOTFILES_HOME/.gemini/config"
     if _agent_enabled AGENTS_ATIF false; then
         mkdir -p "$DOTFILES_HOME/.config/atif-sql"
     fi
@@ -109,6 +114,10 @@ upgrade() {
     if _agent_enabled AGENTS_CODEX true; then
         command -v codex &>/dev/null &&
             _codex_sync_plugins
+    fi
+    if _agent_enabled AGENTS_ANTIGRAVITY false; then
+        _antigravity_install upgrade &&
+            _antigravity_sync_mcp
     fi
     if _agent_enabled AGENTS_ATIF false; then
         _atif_install upgrade
@@ -496,6 +505,88 @@ _codex_sync_plugins() {
             server.stdin.end();
         })().catch(error => { console.error(`[agents] ${error.message}`); server?.kill(); process.exitCode = 1; });
 JS
+}
+
+# ---------------------------------------------------------------------------
+# Antigravity
+# ---------------------------------------------------------------------------
+
+_antigravity_install() {
+    local mode="${1:-install}"
+
+    if ! command -v agy &>/dev/null; then
+        case "$(dotfiles_current_os)" in
+            linux|macos)
+                # The installer always appends a PATH export to every shell rc
+                # file under $HOME, so give it a throwaway home and pass the
+                # real target directory explicitly.
+                (
+                    set -o pipefail
+                    setup_home=$(mktemp -d) || exit 1
+                    trap 'rm -rf "$setup_home"' EXIT
+                    curl -fsSL https://antigravity.google/cli/install.sh |
+                        HOME="$setup_home" bash -s -- --dir "$HOME/.local/bin"
+                ) || return 1
+                export PATH="$HOME/.local/bin:$PATH"
+                ;;
+            windows)
+                powershell.exe -NoProfile -Command 'irm https://antigravity.google/cli/install.ps1 | iex' || return 1
+                export PATH="$(cygpath -u "$LOCALAPPDATA")/agy/bin:$PATH"
+                ;;
+        esac
+    elif [ "$mode" = "upgrade" ]; then
+        agy update || return 1
+    fi
+
+    command -v agy &>/dev/null
+}
+
+# Merge shared MCP servers from ~/.agents/mcp/mcp.json into Antigravity's global
+# mcp_config.json, plus `multimodal` when its config declares models. Only the
+# connection fields of managed servers are replaced: machine-local servers and
+# per-server settings such as `disabled` and `enabledTools` belong to
+# Antigravity, and `agy mcp add` would reset them.
+_antigravity_sync_mcp() {
+    local shared="$HOME/.agents/mcp/mcp.json"
+    local target="$HOME/.gemini/config/mcp_config.json"
+    local multimodal=false current="$target" next
+    [ -f "$HOME/.agents/mcp/multimodal/config.toml" ] && multimodal=true
+    [ -f "$shared" ] || shared=/dev/null
+    [ -f "$current" ] || current=/dev/null
+
+    # Antigravity has no legacy SSE transport. Stdio servers inherit the
+    # environment, so `"X": "${X}"` passthrough entries are dropped.
+    next=$(jq -nS --slurpfile current "$current" --slurpfile shared "$shared" --argjson multimodal "$multimodal" '
+        ($current[0] // {}) as $config |
+        (($shared[0].mcpServers // {}) | with_entries(
+            .value |= (
+                . as $v | ($v.type // (if $v.url then "streamable-http" else "stdio" end)) as $t |
+                if $t == "stdio" then
+                    (($v.env // {}) | with_entries(select(.value != "${\(.key)}"))) as $env |
+                    {command: $v.command, args: ($v.args // [])}
+                    + (if $v.cwd then {cwd: $v.cwd} else {} end)
+                    + (if ($env | length) > 0 then {env: $env} else {} end)
+                elif ($t == "http" or $t == "streamable-http" or $t == "streamable_http") then
+                    {url: $v.url}
+                    + (if ($v.headers // {} | length) > 0 then {headers: $v.headers} else {} end)
+                else null end
+            ) | select(.value != null)
+        )) as $servers |
+        ($servers + (if $multimodal then {multimodal: {command: "uvx", args: ["multimodal-mcp"]}} else {} end)) as $managed |
+        (($config.mcpServers // {}) | with_entries(select(
+            $managed[.key] or .key != "multimodal" or .value.command != "uvx"
+            or ((.value.args // []) | index("multimodal-mcp")) == null
+        ))) as $existing |
+        $config + {mcpServers: ($existing + ($managed | with_entries(
+            .key as $k | .value = (($existing[$k] // {})
+                | del(.command, .args, .env, .cwd, .type, .url, .serverUrl, .server_url, .headers)) + .value
+        )))}
+    ') || { echo "[agents] failed to merge MCP servers into $target" >&2; return 1; }
+
+    [ "$next" = "$(jq -S . "$current")" ] && return 0
+    mkdir -p "$(dirname "$target")"
+    ( umask 077; printf '%s\n' "$next" > "$target.tmp" ) && mv "$target.tmp" "$target" || return 1
+    echo "[agents] synced Antigravity MCP servers"
 }
 
 # ---------------------------------------------------------------------------

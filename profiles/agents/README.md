@@ -86,13 +86,14 @@ Remote machines shared across products are declared once as a JSON array. The de
 
 ## Products
 
-Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code and Codex always render their configuration files so the local layout stays complete; their toggles control CLI installation, upgrades, and runtime sync. OpenCode's toggle controls whether its configuration files are rendered, `AGENTS_ATIF` (`false` by default) controls `~/.config/atif-sql/config.toml` rendering alongside `atif-sql` CLI and skill stub installation, and Herdr's toggle controls `herdr-core` installation, upgrades, skill sync, and machine sync.
+Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code and Codex always render their configuration files so the local layout stays complete; their toggles control CLI installation, upgrades, and runtime sync. OpenCode's toggle controls whether its configuration files are rendered, Antigravity's toggle controls CLI installation, upgrades, and MCP sync, `AGENTS_ATIF` (`false` by default) controls `~/.config/atif-sql/config.toml` rendering alongside `atif-sql` CLI and skill stub installation, and Herdr's toggle controls `herdr-core` installation, upgrades, skill sync, and machine sync.
 
 | Product | Toggle | Default | Rules | Skills | MCP | Subagents | Multimodal | Machines |
 |---|---|---|---|---|---|---|---|---|
 | Claude Code | `AGENTS_CLAUDE_CODE` | `true` | `~/.claude/CLAUDE.md` symlink | `~/.claude/skills` symlink | Synced to user scope | `.claude/agents/*.md` | `multimodal` plugin | — |
 | Codex | `AGENTS_CODEX` | `true` | `~/.codex/AGENTS.md` symlink | Native `~/.agents/skills` | Merged into `config.toml` | `.codex/agents/*.toml` | `multimodal` plugin + modality hints | — |
 | OpenCode | `AGENTS_OPENCODE` | `false` | Falls back to `~/.claude/CLAUDE.md` | Native `~/.agents/skills` | Merged into `opencode.json` | `.config/opencode/agents/*.md` | `multimodal` plugin | — |
+| Antigravity | `AGENTS_ANTIGRAVITY` | `false` | `~/.gemini/config/AGENTS.md` symlink | Native `~/.agents/skills` | Merged into `mcp_config.json` | — | `multimodal` MCP server | — |
 | atif-sql | `AGENTS_ATIF` | `false` | — | `atif-sql` stub | — | — | — | — |
 | Herdr | `AGENTS_HERDR` | `false` | — | `herdr-core` stub | — | — | — | `core.json` + `machines.json` sync |
 
@@ -130,6 +131,15 @@ Each product has an `AGENTS_<PRODUCT>` toggle (`true` / `false`). Claude Code an
 |---|---|
 | `AGENTS_OPENCODE` | Enable rendering of OpenCode configuration and subagent files (default `false`). |
 | `AGENTS_OPENCODE_ENABLED_MODELS` | Comma-separated model aliases enabled for OpenCode (case-insensitive; all registered aliases when unset). |
+
+### Antigravity
+
+- **Config**: Links `~/.gemini/config/AGENTS.md` to the shared rules. Antigravity truncates rule files above 24,000 bytes. Skills are read natively from `~/.agents/skills` (CLI 1.5.16 or later). Models and endpoints stay on Antigravity's own account login.
+- **Runtime** (gated by `AGENTS_ANTIGRAVITY`): Installs and updates the `agy` CLI and merges shared MCP servers into `~/.gemini/config/mcp_config.json`, preserving machine-local servers and per-server settings such as `disabled`. Registers the [Multimodal](#multimodal) server as `multimodal` when its config exists. Servers using the legacy SSE transport are skipped.
+
+| Variable | Meaning |
+|---|---|
+| `AGENTS_ANTIGRAVITY` | Enable `agy` CLI installation/upgrade and MCP sync (default `false`). |
 
 ### atif-sql
 
